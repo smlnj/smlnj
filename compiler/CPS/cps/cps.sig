@@ -221,10 +221,14 @@ signature CPS =
     val mkBRANCH : P.branch * value list * cexp * cexp -> cexp
     val mkSETTER : P.setter * value list * cexp -> cexp
 
+  (* The following data structures use each expression's label as its key and
+   * the identity for efficiency. It is critical that the labels are unique. *)
     structure Map : ORD_MAP where type Key.ord_key = cexp
     structure Set : ORD_SET where type Key.ord_key = cexp
     structure Tbl : MONO_HASH_TABLE where type Key.hash_key = cexp
 
+  (* The following data structures use a function's name as the keys, assuming
+   * that they are unique. *)
     structure FunMap : ORD_MAP where type Key.ord_key = function
     structure FunSet : ORD_SET where type Key.ord_key = function
     structure FunHashSet : MONO_HASH_SET where type Key.hash_key = function
