@@ -459,7 +459,7 @@ structure ValueNumbering : sig
                         (* end case *)
                       end
                   | C.OFFSET _ => bug "unexpected OFFSET"
-                  | C.APP(f, args) => C.APP(rnValue rn f, List.map (rnValue rn) args)
+                  | C.APP(lab, f, args) => C.APP(lab, rnValue rn f, List.map (rnValue rn) args)
                   | C.FIX(fbs, k) => C.FIX(
                       List.map (xformFun (rn, avail, bh)) fbs,
                       xform (rn, avail, bh, k))
@@ -497,8 +497,8 @@ structure ValueNumbering : sig
                             (* end case *))
                           else continue ()
                       end
-                  | C.SETTER(rator, args, k) =>
-                      C.SETTER(rator, List.map (rnValue rn) args,
+                  | C.SETTER(rator, args, lab, k) =>
+                      C.SETTER(rator, List.map (rnValue rn) args, lab,
                         xform (rn, avail, bh, k))
                   | C.LOOKER(rator, args, x, cty, k) =>
                       C.LOOKER(rator, List.map (rnValue rn) args, x, cty,

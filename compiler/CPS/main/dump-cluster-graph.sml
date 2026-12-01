@@ -75,13 +75,13 @@ structure DumpClusterGraph : sig
                 fun walk (C.RECORD(_, _, _, e)) = walk e
                   | walk (C.SELECT(_, _, _, _, e)) = walk e
                   | walk (C.OFFSET _) = raise Fail "deprecated OFFSET"
-                  | walk (C.APP(C.LABEL g, _)) = (
+                  | walk (C.APP(_, C.LABEL g, _)) = (
                       sayIndent n; sayl [name, " -> ", nodeName g, ";\n"])
                   | walk (C.APP _) = ()
                   | walk (C.FIX _) = raise Fail "unexpected FIX in clusters"
                   | walk (C.SWITCH(_, _, es)) = List.app walk es
                   | walk (C.BRANCH(_, _, _, e1, e2)) = (walk e1; walk e2)
-                  | walk (C.SETTER(_, _, e)) = walk e
+                  | walk (C.SETTER(_, _, _, e)) = walk e
                   | walk (C.LOOKER(_, _, _, _, e)) = walk e
                   | walk (C.ARITH(_, _, _, _, e)) = walk e
                   | walk (C.PURE(_, _, _, _, e)) = walk e

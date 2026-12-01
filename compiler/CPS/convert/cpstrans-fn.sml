@@ -258,10 +258,10 @@ functor CPSTransFn (MS : MACH_SPEC) : sig
 			C.SELECT(i, v', w, getty w, ce')
 		      end
 		  | C.OFFSET(i, v, w, ce) => C.OFFSET(i, vtrans v, w, rewrite ce)
-		  | C.APP(v, vl) => let
+                  | C.APP(lab, v, vl) => let
                       val (nvl, hdr) = mkArgs (List.map vtrans vl, List.map grabty vl)
                       in
-		        hdr (C.APP(vtrans v, nvl))
+                        hdr (C.APP(lab, vtrans v, nvl))
 		      end
 		  | C.FIX(l, ce) => C.FIX(map rewriteFun l, rewrite ce)
 		  | C.SWITCH(v, c, l) => C.SWITCH(vtrans v, c, map rewrite l)
@@ -271,7 +271,7 @@ functor CPSTransFn (MS : MACH_SPEC) : sig
 		      in
 			C.LOOKER(p, vl', w, getty w, rewrite ce)
 		      end
-		  | C.SETTER(p, vl, ce) => C.SETTER(p, map vtrans vl, rewrite ce)
+                  | C.SETTER(p, vl, lab, ce) => C.SETTER(p, map vtrans vl, lab, rewrite ce)
 		  | C.ARITH(p, vl, w, t, ce) => (
 		      addty(w, t);
 		      C.ARITH(p, map vtrans vl, w, t, rewrite ce))

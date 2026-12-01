@@ -69,7 +69,9 @@ structure StrEqlCnv : sig
 		val falseCont = (C.CONT, kFalse, [], [], e2)
 		in
 		  C.FIX([falseCont],
-		    withStrData (List.foldri (mkTest (C.APP(C.VAR kFalse, []))) e1 words))
+                    withStrData (List.foldri
+                      (fn arg => mkTest (C.APP(C.mkLabel(), C.VAR kFalse, [])) arg)
+                        e1 words))
 		end
 	    else if (nw = 1)
 	      then (* simple test of a single word *)

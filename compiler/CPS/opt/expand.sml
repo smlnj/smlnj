@@ -197,7 +197,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
 	end
      | SELECT (i,v,w,_,e) => (notesel(i,v,w); 1 + pass1 level e)
      | OFFSET (i,v,w,e) => (noteother w; 1 + pass1 level e)
-     | APP(f,vl) => (call(f,vl);
+     | APP(_,f,vl) => (call(f,vl);
 		     app escapeargs vl;
 		     1 + ((length vl + 1) div 2))
      | FIX(l, e) =>
@@ -231,7 +231,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
 	   overhead+branches
        end
      | LOOKER(_,vl,w,_,e) => (noteother w; prim(level,vl,e))
-     | SETTER(_,vl,e) => prim(level,vl,e)
+     | SETTER(_,vl,_,e) => prim(level,vl,e)
      | ARITH(args as (P.REAL_TO_INT _, _,_,_,_)) => primreal (level,args)
      | ARITH(_,vl,w,_,e) => (noteother w; prim(level,vl,e))
 (* REAL32: FIXME *)
@@ -278,7 +278,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
        fn RECORD(k,vl,w,ce) => RECORD(k,map (map1 use) vl, def w, g ce)
 	| SELECT(i,v,w,t,ce) => SELECT(i, use v, def w, t, g ce)
 	| OFFSET(i,v,w,ce) => OFFSET(i, use v, def w, g ce)
-	| APP(v,vl) => APP(use v, map use vl)
+        | APP(l,v,vl) => APP(def l, use v, map use vl)
 	| FIX(l,ce) =>
 	  let (* Careful: order of evaluation is important here. *)
 	      fun h1(fk,f,vl,cl,e) = (fk,defl f,vl,cl,e)
@@ -293,7 +293,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
 	| LOOKER(i,vl,w,t,e) => LOOKER(i, map use vl, def w, t, g e)
 	| ARITH(i,vl,w,t,e) => ARITH(i, map use vl, def w, t, g e)
 	| PURE(i,vl,w,t,e) => PURE(i, map use vl, def w, t, g e)
-	| SETTER(i,vl,e) => SETTER(i, map use vl, g e)
+        | SETTER(i,vl,l,e) => SETTER(i, map use vl, def l, g e)
 	| RCC(k,l,p,vl,wtl,e) =>
 	    RCC(k, l, p, map use vl, map (fn (w, t) => (def w, t)) wtl, g e)
 	| BRANCH(i,vl,c,e1,e2) => BRANCH(i, map use vl, def c, g e1, g e2)
@@ -357,14 +357,14 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
      *************************************************************)
     fun should_expand(d,  (* path length from entry to current function *)
 		      u,  (* unroll level *)
-		      e as APP(v,vl),
+                      e as APP(_,v,vl),
 		      Fun{escape,call,unroll_call,size=ref size,args,body,
 			  level,within=ref within,...}) =
     if !call + !escape = 1 then false else
       let val stupidloop =  (* prevent infinite loops  at compile time *)
 	    case (v,body)
-	     of (VAR vv, APP(VAR v',_)) => vv=v'
-	      | (LABEL vv, APP(LABEL v',_)) => vv=v'
+             of (VAR vv, APP(_,VAR v',_)) => vv=v'
+              | (LABEL vv, APP(_,LABEL v',_)) => vv=v'
 	      | _ => false
 	val calls = case u of UNROLL _ => !unroll_call | _ => !call
 	val small_fun_size = case u of UNROLL _ => 0 | _ => 50
@@ -432,7 +432,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
     of RECORD(k,vl,w,ce) => pass2(d+2+length vl,u,ce)
      | SELECT(i,v,w,t,ce) => pass2(d+1,u,ce)
      | OFFSET(i,v,w,ce) => pass2(d+1,u,ce)
-     | APP(v,vl) =>
+     | APP(_,v,vl) =>
 	 (case getval v
 	   of info as Fun{args,body,...} =>
 	       if should_expand(d,u,e,info)
@@ -464,7 +464,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
      | (LOOKER(_,_,_,_,e) |
 	ARITH(_,_,_,_,e) |
 	PURE(_,_,_,_,e) |
-	SETTER(_,_,e) |
+        SETTER(_,_,_,e) |
 	RCC(_,_,_,_,_,e)) => pass2(d+2,u,e)
      | BRANCH(i,vl,c,e1,e2) => (pass2(d+2,u,e1);
 				pass2(d+2,u,e2))
@@ -474,7 +474,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
     fn RECORD(k,vl,w,ce) => RECORD(k,vl, w, gamma ce)
      | SELECT(i,v,w,t,ce) => SELECT(i, v, w, t, gamma ce)
      | OFFSET(i,v,w,ce) => OFFSET(i, v, w, gamma ce)
-     | e as APP(v,vl) => e
+     | e as APP(_,v,vl) => e
      | FIX(l,ce) =>
 	   let fun fundef (z as (NO_INLINE_INTO,_,_,_,_)) = z
 		 | fundef (z as (fk,f,vl,cl,e)) =
@@ -499,7 +499,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
 				 click "!"; debugprint(LV.prLvar f);
 				 enter 0 (fk,f',vl',cl,e');
 				 (fk,f,vl,cl,FIX([(fk,f',vl',cl,e')],
-						 APP(label f', map VAR vl)))
+                                                 APP(mkLabel(), label f', map VAR vl)))
 			     end
 			else (fk,f,vl,cl,gamma e)
 		      | _ => z)		(* cannot happen *)
@@ -509,7 +509,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
      | LOOKER(i,vl,w,t,e) => LOOKER(i, vl, w, t, gamma e)
      | ARITH(i,vl,w,t,e) => ARITH(i, vl, w, t, gamma e)
      | PURE(i,vl,w,t,e) => PURE(i, vl, w, t, gamma e)
-     | SETTER(i,vl,e) => SETTER(i, vl, gamma e)
+     | SETTER(i,vl,l,e) => SETTER(i, vl, l, gamma e)
      | RCC(k,l,p,vl,wtl,e) => RCC(k, l, p, vl, wtl, gamma e)
      | BRANCH(i,vl,c,e1,e2) => BRANCH(i, vl, c,gamma e1, gamma e2)
 
@@ -518,7 +518,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
     fn RECORD(k,vl,w,ce) => RECORD(k,vl,w,beta ce)
      | SELECT(i,v,w,t,ce) => SELECT(i,v,w,t,beta ce)
      | OFFSET(i,v,w,ce) => OFFSET(i,v,w,beta ce)
-     | e as APP(v,vl) =>
+     | e as APP(_,v,vl) =>
 	   (case !decisions
 	     of YES{formals,body}::rest =>
 		 (click "^";
@@ -538,7 +538,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
      | LOOKER(i,vl,w,t,e) => LOOKER(i,vl,w,t,beta e)
      | ARITH(i,vl,w,t,e) => ARITH(i,vl,w,t,beta e)
      | PURE(i,vl,w,t,e) => PURE(i,vl,w,t,beta e)
-     | SETTER(i,vl,e) => SETTER(i,vl,beta e)
+     | SETTER(i,vl,l,e) => SETTER(i,vl,l,beta e)
      | RCC(k,l,p,vl,wtl,e) => RCC(k,l,p,vl,wtl,beta e)
      | BRANCH(i,vl,c,e1,e2) => BRANCH(i,vl,c,beta e1,beta e2)
 

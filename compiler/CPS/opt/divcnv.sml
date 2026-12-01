@@ -135,9 +135,9 @@ structure DivCnv : sig
 		    branch (tst, args,
 		      branch (P.NEQ, [r, zero],
 			pure (P.SUB, P.INT ity, [q, one], q', intTy,
-			  C.APP(C.VAR jk, [C.VAR q'])),
-			C.APP(C.VAR jk, [q])),
-		      C.APP(C.VAR jk, [q])))
+                          C.APP(C.mkLabel(), C.VAR jk, [C.VAR q'])),
+                        C.APP(C.mkLabel(), C.VAR jk, [q])),
+                      C.APP(C.mkLabel(), C.VAR jk, [q])))
 		end
 	  in
 	  (* when one of the arguments is a known constant, we can simplify the
@@ -208,9 +208,9 @@ structure DivCnv : sig
 		    branch (tst, args,
 		      branch (P.NEQ, [r, zero],
 			pure (P.ADD, P.INT ity, [r, y], r', intTy,
-			  C.APP(C.VAR jk, [C.VAR r'])),
-			C.APP(C.VAR jk, [r])),
-		      C.APP(C.VAR jk, [r])))
+                          C.APP(C.mkLabel(), C.VAR jk, [C.VAR r'])),
+                        C.APP(C.mkLabel(), C.VAR jk, [r])),
+                      C.APP(C.mkLabel(), C.VAR jk, [r])))
 		end
 	  in
 	  (* when one of the arguments is a known constant, we can simplify the

@@ -215,8 +215,9 @@ structure PPCps : PPCPS =
 		  | f (OFFSET(i,v,w,c)) = (
 			space n; sayv v; say "+"; say(Int.toString i); say " -> ";
 			sayv(VAR w); nl(); f c)
-		  | f (APP(w,vl)) = (
-			space n; sayv w; say "("; sayvlist vl; say ")\n")
+                  | f (APP(l,w,vl)) = (
+                        space n; say "["; sayv (VAR l); say "] ";
+                        sayv w; say "("; sayvlist vl; say ")\n")
 		  | f (FIX(bl,c)) = let
 			fun g (_,v,wl,cl,d) = (
 				space n; sayv(VAR v); say "(";
@@ -246,9 +247,9 @@ structure PPCps : PPCPS =
 		  | f (PURE(i,vl,w,t,e)) = (
 			space n; say(pureToString i); say "("; sayvlist vl;
 			say ") -> "; sayv(VAR w); sayt(t); nl(); f e)
-		  | f (SETTER(i,vl,e)) = (
+                  | f (SETTER(i,vl,l,e)) = (
 			space n; say(setterToString i); say "("; sayvlist vl;
-			say ")"; nl(); f e)
+                        say ")"; say "["; sayv(VAR l); say "]"; nl(); f e)
 		  | f (BRANCH(i,vl,c,e1,e2)) = (
 			space n; say "if "; say(branchToString i);
 			say "("; sayvlist vl; say ") [";

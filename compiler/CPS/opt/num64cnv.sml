@@ -86,12 +86,12 @@ structure Num64Cnv : sig
 		in
 		  C.FIX(
 		    [(C.CONT, rk, [res], [resTy], ce)],
-		    C.APP(f, C.VAR rk :: args))
+                    C.APP(C.mkLabel(), f, C.VAR rk :: args))
 		end
 	  in
 	    case ce
-	     of C.APP(C.VAR g, [C.VAR arg]) => if (arg = res)
-		  then C.APP(f, C.VAR g :: args)
+             of C.APP(l, C.VAR g, [C.VAR arg]) => if (arg = res)
+                  then C.APP(l, f, C.VAR g :: args)
 		  else mkReturn ()
 	      | _ => mkReturn ()
 	    (* end case *)
@@ -105,7 +105,7 @@ structure Num64Cnv : sig
 	  val fnId = LV.mkLvar()
 	  in
 	    C.FIX([(C.CONT, fnId, [res], [pairTy], cexp)],
-	      k (fn v => C.APP(C.VAR fnId, [v])))
+              k (fn v => C.APP(C.mkLabel(), C.VAR fnId, [v])))
 	  end
 
     fun toRes64 (hi, lo, res, cexp) =
@@ -369,9 +369,9 @@ structure Num64Cnv : sig
       fun w64Cmp (cmpHi, cmpLo) (n1, n2, tr, fl) = let
 	  (* continuations for the branches so that we can avoid code duplication *)
 	    val trFnId = LV.mkLvar()
-	    val tr' = C.APP(C.VAR trFnId, [])
+            fun tr' () = C.APP(C.mkLabel(), C.VAR trFnId, [])
 	    val flFnId = LV.mkLvar()
-	    val fl' = C.APP(C.VAR flFnId, [])
+            fun fl' () = C.APP(C.mkLabel(), C.VAR flFnId, [])
 	    in
 	    (* NOTE: closure conversion requires that there only be one continuation
 	     * function per FIX!
@@ -382,12 +382,12 @@ structure Num64Cnv : sig
 		getHi32(n1, fn hi1 =>
 		getHi32(n2, fn hi2 =>
 		  uIf(cmpHi, hi1, hi2,
-		    tr',
+                    tr' (),
 		    uIf(P.EQL, hi1, hi2,
 		      getLo32(n1, fn lo1 =>
 		      getLo32(n2, fn lo2 =>
-			uIf(cmpLo, lo1, lo2, tr', fl'))),
-		      fl'))))))
+                        uIf(cmpLo, lo1, lo2, tr' (), fl' ()))),
+                      fl' ()))))))
 	    end
     in
     val w64Less = w64Cmp (P.LT, P.LT)
@@ -497,9 +497,9 @@ structure Num64Cnv : sig
       fun i64Cmp (cmpHi, cmpLo) (n1, n2, tr, fl) = let
 	  (* continuations for the branches so that we can avoid code duplication *)
 	    val trFnId = LV.mkLvar()
-	    val tr' = C.APP(C.VAR trFnId, [])
+            fun tr' () = C.APP(C.mkLabel(), C.VAR trFnId, [])
 	    val flFnId = LV.mkLvar()
-	    val fl' = C.APP(C.VAR flFnId, [])
+            fun fl' () = C.APP(C.mkLabel(), C.VAR flFnId, [])
 	    in
 	    (* NOTE: closure conversion requires that there only be one continuation
 	     * function per FIX!
@@ -510,12 +510,12 @@ structure Num64Cnv : sig
 		getHi32(n1, fn hi1 =>
 		getHi32(n2, fn hi2 =>
 		  sIf(cmpHi, hi1, hi2,
-		    tr',
+                    tr' (),
 		    sIf(P.EQL, hi1, hi2,
 		      getLo32(n1, fn lo1 =>
 		      getLo32(n2, fn lo2 =>
-			uIf(cmpLo, lo1, lo2, tr', fl'))),
-		      fl'))))))
+                        uIf(cmpLo, lo1, lo2, tr' (), fl' ()))),
+                      fl' ()))))))
 	    end
     in
     val i64Less = i64Cmp (P.LT, P.LT)
@@ -534,7 +534,7 @@ structure Num64Cnv : sig
 	      val v = LV.mkLvar()
 	      val ce' = C.ARITH(P.TEST{from=32, to=toSz}, [C.VAR v], res, resTy, ce)
 	      in
-		C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.APP (f, [C.VAR rk, x]))
+                C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.APP (C.mkLabel(), f, [C.VAR rk, x]))
 	      end
 	    else mkApplyWithReturn (f, [x], res, resTy, ce)
       | test64To _ = bug "test64To"
@@ -547,7 +547,7 @@ structure Num64Cnv : sig
 	      val v = LV.mkLvar()
 	      val ce' = C.ARITH(P.TESTU{from=32, to=toSz}, [C.VAR v], res, resTy, ce)
 	      in
-		C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.APP (f, [C.VAR rk, x]))
+                C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.APP (C.mkLabel(), f, [C.VAR rk, x]))
 	      end
 	    else mkApplyWithReturn (f, [x], res, resTy, ce)
       | testu64To _ = bug "testu64To"
@@ -593,7 +593,7 @@ structure Num64Cnv : sig
 		List.exists (chkValue o #1) vs orelse chkExp e
 	    | chkExp (C.SELECT(_, v, _, _, e)) = chkValue v orelse chkExp e
 	    | chkExp (C.OFFSET(_, v, _, e)) = chkValue v orelse chkExp e
-	    | chkExp (C.APP(_, vs)) = chkValues vs
+            | chkExp (C.APP(_, _, vs)) = chkValues vs
 	    | chkExp (C.FIX(fns, e)) = List.exists chkFun fns orelse chkExp e
 	    | chkExp (C.SWITCH(v, _, es)) = chkValue v orelse List.exists chkExp es
 	    | chkExp (C.BRANCH(P.CMP{kind=P.INT 64, ...}, _, _, _, _)) = true
@@ -601,7 +601,7 @@ structure Num64Cnv : sig
 	    | chkExp (C.BRANCH(_, vs, _, e1, e2)) =
 		chkValues vs orelse chkExp e1 orelse chkExp e2
 (* QUESTION: what about RAWSTORE? *)
-	    | chkExp (C.SETTER(_, vs, e)) = chkValues vs orelse chkExp e
+            | chkExp (C.SETTER(_, vs, _, e)) = chkValues vs orelse chkExp e
 	    | chkExp (C.LOOKER(_, vs, _, _, e)) = chkValues vs orelse chkExp e
 	    | chkExp (C.ARITH(P.IARITH{sz=64, ...}, _, _, _, _)) = true
 	    | chkExp (C.ARITH(P.TEST{from=64, ...}, _, _, _, _)) = true
@@ -656,7 +656,7 @@ structure Num64Cnv : sig
 		end
 	    | cexp (C.SELECT(i, x, v, t, e)) = C.SELECT(i, x, v, cvtTy t, cexp e)
 	    | cexp (C.OFFSET(i, v, x, e)) = C.OFFSET(i, v, x, cexp e)
-	    | cexp (C.APP(f, xl)) = values (xl, fn xl' => C.APP (f, xl'))
+            | cexp (C.APP(l, f, xl)) = values (xl, fn xl' => C.APP (l, f, xl'))
 	    | cexp (C.FIX(fl, e)) = C.FIX(List.map function fl, cexp e)
 	    | cexp (C.SWITCH(x, v, el)) =
 		value (x, fn x' => C.SWITCH(x', v, List.map cexp el))
@@ -682,8 +682,8 @@ structure Num64Cnv : sig
 		  (* end case *)))
 	    | cexp (C.BRANCH(rator, args, v, e1, e2)) =
 		values (args, fn args' => C.BRANCH(rator, args', v, cexp e1, cexp e2))
-	    | cexp (C.SETTER(rator, xl, e)) =
-		values (xl, fn xl' => C.SETTER (rator, xl', cexp e))
+            | cexp (C.SETTER(rator, xl, l, e)) =
+                values (xl, fn xl' => C.SETTER (rator, xl', l, cexp e))
 	    | cexp (C.LOOKER (rator, xl, v, ty, e)) =
 		values (xl, fn xl' => C.LOOKER (rator, xl', v, cvtTy ty, cexp e))
 	    | cexp (C.ARITH(P.IARITH{oper, sz=64}, args, res, _, e)) =

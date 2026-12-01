@@ -68,8 +68,8 @@ structure OldLimit : sig
 	    | g (d, SELECT(_,_,_,_,e)) = g(d, e)
 	    | g (d, OFFSET(_,_,_,e)) = g(d, e)
 	    | g (d, SWITCH(_,_,el)) = foldr Int.max 0 (map (fn e => g(d,e)) el)
-	    | g (d, SETTER(P.ASSIGN, _, e)) = g(d+storeListSz, e)
-	    | g (d, SETTER(P.UPDATE,_,e)) = g(d+storeListSz, e)
+            | g (d, SETTER(P.ASSIGN, _, _, e)) = g(d+storeListSz, e)
+            | g (d, SETTER(P.UPDATE,_,_,e)) = g(d+storeListSz, e)
 		(*** should be +0 when unboxedfloat is turned on ***)
 (* QUESTION: why are these operations +1, since the allocation is done in WRAP?
 	    | g (d, ARITH(P.IARITH _,_,_,_,e)) = g(d+1, e)
@@ -100,12 +100,12 @@ structure OldLimit : sig
 (* QUESTION: why is this operation +3, since the allocation is done in WRAP?
 	    | g (d, LOOKER(P.NUMSUBSCRIPT{kind=P.FLOAT 64},_,_,_,e)) = g(d+3, e)
 *)
-	    | g (d, SETTER(_,_,e)) = g(d,e)
+            | g (d, SETTER(_,_,_,e)) = g(d,e)
 	    | g (d, LOOKER(_,_,_,_,e)) = g(d,e)
 	    | g (d, PURE(_,_,_,_,e)) = g(d,e)
 	    | g (d, RCC(_,_,_,_,_,e)) = g(d, e)
 	    | g (d, BRANCH(_,_,_,e1,e2)) = Int.max(g(d,e1), g(d,e2))
-	    | g (d, APP(LABEL w, _)) = (case maxpath w
+            | g (d, APP(_, LABEL w, _)) = (case maxpath w
 		 of {known=KNOWN, alloc=n, instrs=i} =>
 		    if d+n > MAX_ALLOC
 		      then (
@@ -114,22 +114,22 @@ structure OldLimit : sig
 		      else d+n
 		  | _ => d
 		(* end case *))
-	    | g (d, APP(_, _)) = d
+            | g (d, APP(_, _, _)) = d
 	    | g (d, FIX _) = error "FIX in limit"
 
 	  and h (d, RECORD(_,_,_,e)) = h(d+1, e)
 	    | h (d, SELECT(_,_,_,_,e)) = h(d+1, e)
 	    | h (d, OFFSET(_,_,_,e)) = h(d+1, e)
 	    | h (d, SWITCH(_,_,el)) = foldr Int.max 1 (map (fn e => g(d,e)) el)
-	    | h (d, SETTER(_,_,e)) = h(d+1, e)
+            | h (d, SETTER(_,_,_,e)) = h(d+1, e)
 	    | h (d, ARITH(_,_,_,_,e)) = h(d+1, e)
 	    | h (d, PURE(_,_,_,_,e)) = h(d+1, e)
 	    | h (d, LOOKER(_,_,_,_,e)) = h(d+1, e)
 	    | h (d, RCC(_,_,_,_,_,e)) = h(d+1, e)
 	    | h (d, BRANCH(_,_,_,a,b)) = Int.max(h(d,a), h(d,b)) + 1
-	    | h (d, APP(LABEL w, _)) =
+            | h (d, APP(_, LABEL w, _)) =
 		(case maxpath w of {known=KNOWN, alloc, instrs=i} => d+i | _ => d)
-	    | h (d, APP(_, _)) = d
+            | h (d, APP(_, _, _)) = d
 	    | h (d, FIX _) = error "FIX in limit"
 
 	  and maxpath w = look w
@@ -172,13 +172,13 @@ structure OldLimit : sig
 		  | edges (SELECT(_,_,_,_,e)) = edges e
 		  | edges (OFFSET(_,_,_,e)) = edges e
 		  | edges (SWITCH(_,_,el)) = List.concat (map edges el)
-		  | edges (SETTER(_,_,e)) = edges e
+                  | edges (SETTER(_,_,_,e)) = edges e
 		  | edges (LOOKER(_,_,_,_,e)) = edges e
 		  | edges (ARITH(_,_,_,_,e)) = edges e
 		  | edges (PURE(_,_,_,_,e)) = edges e
 		  | edges (RCC(_,_,_,_,_,e)) = edges e
 		  | edges (BRANCH(_,_,_,a,b)) = edges a @ edges b
-		  | edges (APP(LABEL w, _)) = (case escapes w of KNOWN => [w] | _ => nil)
+                  | edges (APP(_, LABEL w, _)) = (case escapes w of KNOWN => [w] | _ => nil)
 		  | edges (APP _) = nil
 		  | edges (FIX _) = error "8933 in limit"
 		in

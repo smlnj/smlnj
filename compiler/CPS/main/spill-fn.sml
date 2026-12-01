@@ -260,7 +260,7 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
 	    | CPS.SELECT(_,_,w,t,e)   => (fp(w,t); markfp e)
 	    | CPS.RECORD(_,vl,w,e)    => (recUses vl; markrec(w, 0); markfp e)
 	    | CPS.OFFSET(_,_,_,e)     => markfp e
-	    | CPS.SETTER(_,_,e)       => markfp e
+            | CPS.SETTER(_,_,_,e)     => markfp e
 	    | CPS.LOOKER(_,_,w,t,e)   => (fp(w,t); markfp e)
 	    | CPS.ARITH(_,_,w,t,e)    => (fp(w,t); markfp e)
 	    | CPS.PURE(p,_,w,t,e)     => (markPure(p,w); fp(w,t); markfp e)
@@ -334,12 +334,12 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
          * This phase runs in total O(N log N) time and O(N) space.
          *)
         fun freevars e = (case e
-             of CPS.APP(v,args)          => uses(v::args,O)
+             of CPS.APP(_,v,args)        => uses(v::args,O)
               | CPS.SWITCH(v,c,l)        => uses([v],unions(map freevars l))
               | CPS.SELECT(_,v,w,t,e)    => uses([v],def(w,freevars e))
               | CPS.RECORD(_,l,w,e)      => uses((map #1 l),def(w,freevars e))
               | CPS.OFFSET(_,v,w,e)      => uses([v],def(w,freevars e))
-              | CPS.SETTER(_,vl,e)       => uses(vl,freevars e)
+              | CPS.SETTER(_,vl,_,e)     => uses(vl,freevars e)
               | CPS.LOOKER(_,vl,w,t,e)   => uses(vl,def(w,freevars e))
               | CPS.ARITH(_,vl,w,t,e)    => uses(vl,def(w,freevars e))
               | CPS.PURE(_,vl,w,t,e)     => uses(vl,def(w,freevars e))
@@ -467,12 +467,12 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
                 fun fx(vl,w,t,e,b) = (uses(vl, n); def(w,t,b,n); gather(e,b,n+1))
                 in
                   case e
-                   of CPS.APP(v,args)        => uses(v::args, n)
+                   of CPS.APP(_,v,args)      => uses(v::args, n)
                     | CPS.SWITCH(v,c,l)      => (use(v, n); gathers(l, b+1, n+1))
                     | CPS.SELECT(_,v,w,t,e)  => f1(v, w, t, e)
                     | CPS.OFFSET(_,v,w,e)    => f1(v, w, U.BOGt, e)
                     | CPS.RECORD(_,l,w,e)    => fx(map #1 l, w, U.BOGt, e, b)
-                    | CPS.SETTER(_,vl,e)     => f0(vl, e)
+                    | CPS.SETTER(_,vl,_,e)   => f0(vl, e)
                     | CPS.LOOKER(_,vl,w,t,e) => fx(vl, w, t, e, b)
                     | CPS.ARITH(_,vl,w,t,e)  => fx(vl, w, t, e, b)
                     | CPS.PURE(_,vl,w,t,e)   => fx(vl, w, t, e, b)
@@ -722,12 +722,12 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
                 end
 
             val (L, numSpills) = (case e
-                 of CPS.APP(v,args)        => scanStmt(v::args, [])
+                 of CPS.APP(_,v,args)      => scanStmt(v::args, [])
                   | CPS.SWITCH(v,c,es)     => scanStmt([v], es)
                   | CPS.SELECT(i,v,w,t,e)  => scanOp([v], w, e, b)
                   | CPS.OFFSET(i,v,w,e)    => scanOp([v], w, e, b)
                   | CPS.RECORD(rk,l,w,e)   => scanRec(rk, l, w, e)
-                  | CPS.SETTER(p,vl,e)     => scanStmt(vl,[e])
+                  | CPS.SETTER(p,vl,_,e)   => scanStmt(vl,[e])
                   | CPS.LOOKER(p,vl,w,t,e) => scanOp(vl, w, e, b)
                   | CPS.ARITH(p,vl,w,t,e)  => scanOp(vl, w, e, b)
                   | CPS.PURE(p,vl,w,t,e)   => scanOp(vl, w, e, b)
@@ -796,7 +796,8 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
         fun emitSpill(w, e) = (case findSpill w
                of NONE => e
                 | SOME(spillRecord, off, cty) =>
-                    CPS.SETTER(P.RAWUPDATE cty, [spillRecord, tagInt off, CPS.VAR w], e)
+                    CPS.SETTER(P.RAWUPDATE cty, [spillRecord, tagInt off, CPS.VAR w],
+                      CPS.mkLabel(), e)
               (* end case *))
 
         (*
@@ -835,6 +836,7 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
               fun e' x = CPS.SETTER(
                     P.RAWUPDATE recElemTy,
                     [CPS.VAR record, tagInt offset, CPS.VAR x],
+                    CPS.mkLabel(),
                     e)
               in
                 proj (v, path, e')
@@ -847,7 +849,7 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
 (* FIXME: note that `rk` can be RK_RECORD or RK_CONT, which is kind of bogus. *)
             val e = emitSpill(record, e)
             val p = P.RAWUPDATE recElemTy
-            fun init((i, c),e) = CPS.SETTER(p,[CPS.VAR record, tagInt i, c], e)
+            fun init((i, c),e) = CPS.SETTER(p,[CPS.VAR record, tagInt i, c], CPS.mkLabel(), e)
             val e = foldr init e consts
             in
               CPS.PURE(P.RAWRECORD(SOME rk), [tagInt len], record, U.BOGt, e)
@@ -932,8 +934,8 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
                * Rewrite the expression
                *)
               case e
-               of CPS.APP(v,args) =>
-                  rewriteStmt (v::args, [], s1 (fn (v, args,_) => CPS.APP(v,args)))
+               of CPS.APP(l,v,args) =>
+                  rewriteStmt (v::args, [], s1 (fn (v, args,_) => CPS.APP(l,v,args)))
                 | CPS.SWITCH(v,c,es) =>
                   rewriteStmt ([v], es, s1 (fn (v, _, es) => CPS.SWITCH(v, c, es)))
                 | CPS.SELECT(i,v,w,t,e) =>
@@ -942,8 +944,8 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
                   rewrite ([v], w, e, e1 (fn (v,w,e) => CPS.OFFSET(i,v,w,e)))
                 | CPS.RECORD(k,l,w,e) =>
                   rewriteRec (l,w,e,fn (l,w,e) => CPS.RECORD(k, l, w, e))
-                | CPS.SETTER(p,vl,e) =>
-                  rewriteStmt (vl, [e], s'1 (fn (vl,e) => CPS.SETTER(p,vl,e)))
+                | CPS.SETTER(p,vl,l,e) =>
+                  rewriteStmt (vl, [e], s'1 (fn (vl,e) => CPS.SETTER(p,vl,l,e)))
                 | CPS.LOOKER(p,vl,w,t,e) =>
                   rewrite (vl,w,e, fn (vl,w,e) => CPS.LOOKER(p,vl,w,t,e))
                 | CPS.ARITH(p,vl,w,t,e) =>

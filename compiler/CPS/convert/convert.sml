@@ -273,11 +273,11 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
             in
               FIX([
                   (KNOWN, bogus_knownf, [mkv()], [CU.BOGt],
-                    APP(VAR bogus_knownf, [STRING "bogus"]))
+                    APP(mkLabel(), VAR bogus_knownf, [STRING "bogus"]))
                 ],
                 FIX([
                     (CONT, bogus_cont, [mkv()], [CU.BOGt],
-                      APP(VAR bogus_knownf, [STRING "bogus"]))
+                      APP(mkLabel(), VAR bogus_knownf, [STRING "bogus"]))
                   ], ce))
             end
 
@@ -299,7 +299,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
           | newnames _ = bug "unexpected case in newnames"
 
         (* isEta : cexp * value list -> value option *)
-        fun isEta (APP(w as VAR lv, vl), ul) =
+        fun isEta (APP(_, w as VAR lv, vl), ul) =
             (* If the function is in the global renaming table and it's
              * renamed to itself, then it's most likely a while loop and
              * should *not* be eta-reduced *)
@@ -381,7 +381,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                       (* type of `f`'s return continuation *)
                       val kontTy = CNTt resTys
                       val cl = kontTy :: (map (CU.ctype o #2) vts)
-                      val kont = makmc (fn vs => APP(VAR k, vs), resTys)
+                      val kont = makmc (fn vs => APP(mkLabel(), VAR k, vs), resTys)
                       val (vl,body) = (case fk
                            of {isrec=SOME(_,FR.LK_TAIL),...} => let
                               (* for tail recursive loops, we create a
@@ -400,7 +400,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                                  FIX([(KNOWN_TAIL, f', vl', cl',
                                        (* add the function to the tail map *)
                                        loop' (M.insert(m,f,f')) (e, kont))],
-                                     APP(VAR f', map VAR (tl vl))))
+                                     APP(mkLabel(), VAR f', map VAR (tl vl))))
                               end
                             | _ => (k::(map #1 vts), loop(e, kont))
                           (* end case *))
@@ -413,7 +413,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                 | F.APP(f as F.VAR lv, vs) => (
                   (* first check if it's a recursive call to a tail loop *)
                   case M.find(m, lv)
-                   of SOME f' => APP(VAR f', lpvars vs)
+                   of SOME f' => APP(mkLabel(), VAR f', lpvars vs)
                     | NONE => let
                       (* code for the non-tail case.
                        * Sadly this is *not* exceptional *)
@@ -421,7 +421,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                       val vf = lpvar f
                       val ul = lpvars vs
                       in
-                        hdr(APP(vf, F::ul))
+                        hdr(APP(mkLabel(), vf, F::ul))
                       end
                   (* end case *))
                 | F.APP _ => bug "unexpected APP in convert"
@@ -463,7 +463,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                   loop(F.SWITCH(e,l,[b,a],NONE),c)
                 | F.SWITCH (u, sign, l, d) => let
                   val (header,F) = preventEta c
-                  val kont = makmc(fn vl => APP(F, vl), rttys c)
+                  val kont = makmc(fn vl => APP(mkLabel(), F, vl), rttys c)
                   val body = let
                       val df = mkv()
                       fun proc (cn as (PL.DATAcon(dc, _, v)), e) =
@@ -472,7 +472,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                       val b = switch {
                             arg = lpvar u, sign = sign,
                             cases = map proc l,
-                            default = APP(VAR df, [unitVal])
+                            default = fn () => APP(mkLabel(), VAR df, [unitVal])
                           }
                       in
                         case d
@@ -493,13 +493,14 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                   val h = mkv()
                   in
                     LOOKER(P.GETHDLR, [], h, FUNt,
-                      APP(VAR h,[VAR bogus_cont,lpvar u]))
+                      APP(mkLabel(), VAR h,[VAR bogus_cont,lpvar u]))
                   end
                 | F.HANDLE(e, u) => let (* recover type from u *)
                   val (hdr, F) = preventEta c
                   val h = mkv() (* the current handler *)
                   val kont = makmc (
-                        fn vl => SETTER(P.SETHDLR, [VAR h], APP(F, vl)),
+                        fn vl => SETTER(P.SETHDLR, [VAR h], mkLabel(),
+                                        APP(mkLabel(), F, vl)),
                         rttys c)
                   val body = let
                         val h' = mkv() (* the new handler *)
@@ -510,8 +511,9 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                            * it a bogus continuation type.
                            *)
                           FIX([(ESCAPE, h', [k, v], [bogCNTt, CU.BOGt],
-                              SETTER(P.SETHDLR, [VAR h], APP(lpvar u, [F, VAR v])))],
-                            SETTER(P.SETHDLR, [VAR h'], loop(e, kont)))
+                              SETTER(P.SETHDLR, [VAR h], mkLabel(),
+                                APP(mkLabel(), lpvar u, [F, VAR v])))],
+                            SETTER(P.SETHDLR, [VAR h'], mkLabel(), loop(e, kont)))
                         end
                   in
                     LOOKER(P.GETHDLR, [], h, FUNt, hdr(body))
@@ -536,7 +538,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                   val (hdr1,hdr2) = (case p
                        of FP.PRIM CP.CALLCC =>
                            mkfn(fn h =>
-                            (fn e => SETTER(P.SETHDLR, [VAR h], e),
+                            (fn e => SETTER(P.SETHDLR, [VAR h], mkLabel(), e),
                              fn e => LOOKER(P.GETHDLR, [], h, CU.BOGt, e)))
                         | _ => (ident, ident)
                       (* end case *))
@@ -549,7 +551,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                       val x = mkv()
                       in
                         ([(ESCAPE, k, [mkv(), x], [bogCNTt, CU.BOGt],
-                            hdr1(APP(F, [VAR x])))
+                            hdr1(APP(mkLabel(), F, [VAR x])))
                           ], k)
                       end
                   in
@@ -559,7 +561,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                      *)
                     FIX(kont_decs,
                         hdr2(FIX(ccont_decs,
-                            APP(lpvar f, [F, VAR ccont_var]))))
+                            APP(mkLabel(), lpvar f, [F, VAR ccont_var]))))
                   end
                 (* [[ let v = isolate f in e ]]
                  *      ==>
@@ -574,14 +576,14 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                       val h = mkv() and x = mkv()
                       in
                         ([(ESCAPE, h, [mkv(), x], [bogCNTt, CU.BOGt],
-                          APP(VAR bogus_cont, [VAR x]))], h)
+                          APP(mkLabel(), VAR bogus_cont, [VAR x]))], h)
                       end
                   val newfdecs = let
                       val nf = v and x = mkv()
                       in
                         [(ESCAPE, v, [mkv(), x], [bogCNTt, CU.BOGt],
-                          SETTER(P.SETHDLR, [VAR exnvar],
-                            APP(lpvar f, [VAR bogus_cont, VAR x])))]
+                          SETTER(P.SETHDLR, [VAR exnvar], mkLabel(),
+                            APP(mkLabel(), lpvar f, [VAR bogus_cont, VAR x])))]
                       end
                   in
                     FIX(exndecs, FIX(newfdecs, loop(e, c)))
@@ -706,7 +708,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                      of PKS i => let
                         val _ = newname(v, unitVal)
                         in
-                          SETTER(i, vl, loop(e,c))
+                          SETTER(i, vl, mkLabel(), loop(e,c))
                         end
                       | PKA i => ARITH(i, vl, v, ct, loop(e,c))
                       | PKL i => LOOKER(i, vl, v, ct, loop(e,c))
@@ -715,7 +717,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                   end
                 | F.BRANCH(po as (_,p,_,_), ul, e1, e2) => let
                   val (hdr, F) = preventEta c
-                  val kont = makmc(fn vl => APP(F, vl), rttys c)
+                  val kont = makmc(fn vl => APP(mkLabel(), F, vl), rttys c)
                   in
                     hdr(BRANCH(mapBranch p, lpvars ul, mkv(),
                       loop(e1, kont), loop(e2, kont)))
@@ -728,7 +730,7 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
 	val k = mkv()    (* top-level return continuation *)
         val resTys = res_ctys f
         val kontTy = CNTt resTys
-	val kont = makmc (fn vs => APP(VAR k, vs), res_ctys f)
+        val kont = makmc (fn vs => APP(mkLabel(), VAR k, vs), res_ctys f)
 	val body = loop' M.empty (be, kont)
 
 	val vl = k::(map #1 vts)

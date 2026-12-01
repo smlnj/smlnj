@@ -65,11 +65,11 @@ let fun rename rebind(VAR v) =
 		    let val w' = LambdaVar.dupLvar w
 		     in SELECT(i, rename v, w', t, g((w, VAR w')::rebind) e)
 		    end
-		| APP(f,vl) => APP(rename f,map rename vl)
+                | APP(l,f,vl) => APP(l,rename f,map rename vl)
 		| FIX(l,e) => FIX(map f l,h e)
 		| SWITCH(v,c,el) => SWITCH(rename v,c,map h el)
 		| BRANCH(i,vl,c,e1,e2) => BRANCH(i,map rename vl,c, h e1, h e2)
-		| SETTER(i,vl,e) => SETTER(i,map rename vl,h e)
+                | SETTER(i,vl,l,e) => SETTER(i,map rename vl,l,h e)
 		| LOOKER(i,vl,w,t,e) => LOOKER(i,map rename vl,w,t,h e)
 		| ARITH(i,vl,w,t,e) => ARITH(i,map rename vl,w,t,h e)
 		| PURE(i,vl,w,t,e) => PURE(i,map rename vl,w,t,h e)

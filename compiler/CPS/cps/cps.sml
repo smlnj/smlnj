@@ -183,6 +183,7 @@ structure CPS : CPS =
       end (* P *)
 
     type lvar = LambdaVar.lvar
+    type label = LambdaVar.lvar
 
     datatype value
       = VAR of lvar
@@ -222,11 +223,11 @@ structure CPS : CPS =
       | SELECT of int * value * lvar * cty * cexp
 (* TODO: remove `OFFSET` *)
       | OFFSET of int * value * lvar * cexp     (* DEPRECATED *)
-      | APP of value * value list
+      | APP of label * value * value list
       | FIX of function list * cexp
-      | SWITCH of value * lvar * cexp list
-      | BRANCH of P.branch * value list * lvar * cexp * cexp
-      | SETTER of P.setter * value list * cexp
+      | SWITCH of value * label * cexp list
+      | BRANCH of P.branch * value list * label * cexp * cexp
+      | SETTER of P.setter * value list * label * cexp
       | LOOKER of P.looker * value list * lvar * cty * cexp
       | ARITH of P.arith * value list * lvar * cty * cexp
       | PURE of P.pure * value list * lvar * cty * cexp
@@ -234,5 +235,56 @@ structure CPS : CPS =
       | RCC of bool * string * CTypes.c_proto * value list * (lvar * cty) list * cexp
 
     withtype function = fun_kind * lvar * lvar list * cty list * cexp
+
+  val mkLabel = LambdaVar.mkLvar
+
+  fun labelOf (RECORD (_, _, x, _)) = x
+    | labelOf (SELECT (_, _, x, _, _)) = x
+    | labelOf (OFFSET (_, _, x, _)) = x
+    | labelOf (APP (x, _, _)) = x
+    | labelOf (FIX ((_, x, _, _, _) :: _, _)) = x
+    | labelOf (SWITCH (_, x, _)) = x
+    | labelOf (BRANCH (_, _, x, _, _)) = x
+    | labelOf (SETTER (_, _, x, _)) = x
+    | labelOf (LOOKER (_, _, x, _, _)) = x
+    | labelOf (ARITH (_, _, x, _, _)) = x
+    | labelOf (PURE (_, _, x, _, _)) = x
+    | labelOf (RCC (_, _, _, _, (x, _) :: _, _)) = x
+    | labelOf (RCC (_, _, _, _, [], _)) = raise Fail "empty RCC bind"
+    | labelOf (FIX ([], _)) = raise Fail "empty FIX"
+
+  fun nameOfF ((_, name, _, _, _): function) = name
+  fun same (c1, c2) = LambdaVar.same (labelOf c1, labelOf c2)
+
+  structure OrdKey : ORD_KEY = struct
+    type ord_key = cexp
+    fun compare (c1, c2) = LambdaVar.compare (labelOf c1, labelOf c2)
+  end
+
+  structure HashKey : HASH_KEY = struct
+    type hash_key = cexp
+    val hashVal = Word.fromInt o LambdaVar.toId o labelOf
+    val sameKey = same
+  end
+
+  structure FunOrdKey : ORD_KEY = struct
+    type ord_key = function
+    fun compare (f1, f2) = LambdaVar.compare (nameOfF f1, nameOfF f2)
+  end
+
+  structure FunHashKey : HASH_KEY = struct
+    type hash_key = function
+    val hashVal = Word.fromInt o LambdaVar.toId o nameOfF
+    fun sameKey (f1, f2) = LambdaVar.same (nameOfF f1, nameOfF f2)
+  end
+
+  structure Map = RedBlackMapFn(OrdKey)
+  structure Set = RedBlackSetFn(OrdKey)
+  structure Tbl = HashTableFn(HashKey)
+
+  structure FunMap = RedBlackMapFn(FunOrdKey)
+  structure FunSet = RedBlackSetFn(FunOrdKey)
+  structure FunHashSet = HashSetFn(FunHashKey)
+  structure FunTbl = HashTableFn(FunHashKey)
 
   end (* structure CPS *)

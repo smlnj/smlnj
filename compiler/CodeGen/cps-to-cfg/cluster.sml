@@ -63,14 +63,14 @@ structure Cluster : sig
 	  val graph = Array.array(numFuncs, [])
 	  fun addEdges (id, (_, _, _, body)) = let
 		fun addEdge f = Array.modify (fn succs => funcToID f :: succs) graph
-		fun calls (CPS.APP(CPS.LABEL l, _)) = addEdge l
+                fun calls (CPS.APP(_, CPS.LABEL l, _)) = addEdge l
 		  | calls (CPS.APP _) = ()
 		  | calls (CPS.RECORD(_, _, _, e)) = calls e
 		  | calls (CPS.SELECT(_, _, _, _, e)) = calls e
 		  | calls (CPS.OFFSET(_, _, _, e)) = calls e
 		  | calls (CPS.SWITCH(_, _, es)) = List.app calls es
 		  | calls (CPS.BRANCH(_, _, _, e1, e2)) = (calls e1; calls e2)
-		  | calls (CPS.SETTER(_, _, e)) = calls e
+                  | calls (CPS.SETTER(_, _, _, e)) = calls e
 		  | calls (CPS.LOOKER(_, _, _, _, e)) = calls e
 		  | calls (CPS.ARITH(_, _, _, _, e)) = calls e
 		  | calls (CPS.PURE(_, _, _, _, e)) = calls e

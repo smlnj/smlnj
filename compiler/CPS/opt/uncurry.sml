@@ -28,12 +28,12 @@ fun freein v =
 	| any1 nil = false
 
       val rec g =
-	 fn APP(f,args) => try f orelse any args
+         fn APP(_,f,args) => try f orelse any args
 	  | SWITCH(v,c,l) => try v orelse List.exists g l
 	  | RECORD(_,l,w,ce) => any1 l orelse g ce
 	  | SELECT(_,v,w,_,ce) => try v orelse g ce
 	  | OFFSET(_,v,w,ce) => try v orelse g ce
-	  | (SETTER(_,vl,e) |
+          | (SETTER(_,vl,_,e) |
 	     LOOKER(_,vl,_,_,e) |
 	     ARITH(_,vl,_,_,e) |
 	     PURE(_,vl,_,_,e) |
@@ -77,19 +77,19 @@ val rec reduce =
    fn RECORD(k,vl,w,e) => RECORD(k, vl, w, reduce e)
     | SELECT(i,v,w,t,e) => SELECT(i, v, w, t, reduce e)
     | OFFSET(i,v,w,e) => OFFSET(i, v, w, reduce e)
-    | APP(f,vl) => APP(f, vl)
+    | APP(l,f,vl) => APP(l, f, vl)
     | SWITCH(v,c,el) => SWITCH(v, c,map reduce el)
     | BRANCH(i,vl,c,e1,e2) => BRANCH(i, vl, c, reduce e1, reduce e2)
     | LOOKER(i,vl,w,t,e) => LOOKER(i, vl, w, t, reduce e)
     | ARITH(i,vl,w,t,e) => ARITH(i, vl, w, t, reduce e)
     | PURE(i,vl,w,t,e) => PURE(i, vl, w, t, reduce e)
     | RCC(k,l,p,vl,wtl,e) => RCC(k, l, p, vl, wtl, reduce e)
-    | SETTER(i,vl,e) => SETTER(i, vl, reduce e)
+    | SETTER(i,vl,l,e) => SETTER(i, vl, l, reduce e)
     | FIX(l,e) =>
        let fun uncurry(fd as (CONT,_,_,_,_)) = [reduce_body(fd)]
 	     | uncurry(fd as
 		       (fk,f,k::vl,ct::cl,body as FIX([(gk,g,ul,cl',body2)],
-						      APP(VAR c,[VAR g'])))) =
+                                                      APP(_,VAR c,[VAR g'])))) =
                 if k=c andalso g=g' (* andalso userfun(g) *)
                    andalso  not (freein k body2)
 		   andalso not (freein g body2)   (* g not recursive *)
@@ -101,9 +101,9 @@ val rec reduce =
 			    val f' = LV.mkLvar()
 			in click "u";
 			    (NO_INLINE_INTO,f,k'::vl',ct::cl,
-			     FIX([(gk,g',ul',cl',APP(VAR f',
+                             FIX([(gk,g',ul',cl',APP(mkLabel(),VAR f',
 						     map VAR (ul' @ vl')))],
-				 APP(VAR(k'),[VAR g'])))
+                                 APP(mkLabel(),VAR(k'),[VAR g'])))
 			    ::uncurry(fk,f',ul@vl,cl'@cl,body2)
 			end
                      else [reduce_body(fd)]

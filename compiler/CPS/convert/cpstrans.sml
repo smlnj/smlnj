@@ -197,9 +197,9 @@ functor CPSTransFn (MachSpec : MACH_SPEC) : sig
 			SELECT(i, v', w, getty w, ce')
 		      end
 		  | OFFSET(i,v,w,ce) => OFFSET(i, vtrans v, w, cexptrans ce)
-		  | APP(v,vl) => (case mkArgIn vl
-		       of SOME (nvl, hdr) => cexptrans(hdr(APP(v, nvl)))
-			| NONE =>  APP(vtrans v, map vtrans vl)
+                  | APP(lab,v,vl) => (case mkArgIn vl
+                       of SOME (nvl, hdr) => cexptrans(hdr(APP(lab, v, nvl)))
+                        | NONE =>  APP(lab, vtrans v, map vtrans vl)
 		      (* end case *))
 		  | FIX(l,ce) => FIX(map functrans l, cexptrans ce)
 		  | SWITCH(v,c,l) => SWITCH(vtrans v,c,map cexptrans l)
@@ -210,7 +210,7 @@ functor CPSTransFn (MachSpec : MACH_SPEC) : sig
 		      in
 			LOOKER(p, vl', w, getty w, ce')
 		      end
-		  | SETTER(p,vl,ce) => SETTER(p, map vtrans vl, cexptrans ce)
+                  | SETTER(p,vl,lab,ce) => SETTER(p, map vtrans vl, lab, cexptrans ce)
 		  | ARITH(p,vl,w,t,ce) => (
 		      addty(w,t);
 		      ARITH(p, map vtrans vl, w, t, cexptrans ce))

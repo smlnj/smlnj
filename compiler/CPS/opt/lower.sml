@@ -65,8 +65,8 @@ structure LowerCPS : sig
 		      C.SELECT(i, x, v, t, cexp e)
 		  | cexp (C.OFFSET(i, v, x, e)) =
 		      C.OFFSET(i, v, x, cexp e)
-		  | cexp (C.APP(x, xl)) =
-		      C.APP(x, xl)
+                  | cexp (C.APP(lab, x, xl)) =
+                      C.APP(lab, x, xl)
 		  | cexp (C.FIX(fl, e)) =
 		      C.FIX(map function fl, cexp e)
 		  | cexp (C.SWITCH(x, v, el)) =
@@ -76,8 +76,8 @@ structure LowerCPS : sig
 		  | cexp (C.BRANCH(P.STREQL _, _, _, _, _)) = bug "bogus STREQL"
 		  | cexp (C.BRANCH(b, xl, v, e1, e2)) =
 		      C.BRANCH(b, xl, v, cexp e1, cexp e2)
-		  | cexp (C.SETTER(s, xl, e)) =
-		      C.SETTER(s, xl, cexp e)
+                  | cexp (C.SETTER(s, xl, lab, e)) =
+                      C.SETTER(s, xl, lab, cexp e)
 		  | cexp (C.LOOKER(l, xl, v, t, e)) =
 		      C.LOOKER(l, xl, v, t, cexp e)
 		  | cexp (C.PURE(P.COPY_INF sz, args, v, t, e)) =

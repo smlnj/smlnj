@@ -148,6 +148,11 @@ signature CPS =
 
     type lvar
 
+    (* Labels are added to make each expression have an index. Most expressions
+     * have a natural label, which is the bound variable, but BRANCH, SWITCH,
+     * SETTER, and APP do not bind anything, so additional labels are added. *)
+    type label = lvar
+
     datatype value
       = VAR of lvar
       | LABEL of lvar                   (* function labels after closure conversion *)
@@ -182,18 +187,18 @@ signature CPS =
       = RECORD of record_kind * (value * accesspath) list * lvar * cexp
       | SELECT of int * value * lvar * cty * cexp
       | OFFSET of int * value * lvar * cexp     (* DEPRECATED *)
-      | APP of value * value list
+      | APP of label * value * value list
       | FIX of function list * cexp
 (* FIXME: SWITCH is currently restricted to tagged integers, should also support boxed ints *)
     (* `SWITCH(v, id, exps)` is a multiway branch on `v`.  The lvar `id`
      * is used as a unique ID in contraction.
      *)
-      | SWITCH of value * lvar * cexp list
+      | SWITCH of value * label * cexp list
     (* `BRANCH(br, args, id, trueExp, falseExp)` is a two-way conditional
      * branch.  The lvar `id` is used as a unique ID in contraction.
      *)
-      | BRANCH of P.branch * value list * lvar * cexp * cexp
-      | SETTER of P.setter * value list * cexp
+      | BRANCH of P.branch * value list * label * cexp * cexp
+      | SETTER of P.setter * value list * label * cexp
       | LOOKER of P.looker * value list * lvar * cty * cexp
       | ARITH of P.arith * value list * lvar * cty * cexp
       | PURE of P.pure * value list * lvar * cty * cexp
@@ -206,5 +211,17 @@ signature CPS =
                (lvar * cty) list * cexp
 
     withtype function = fun_kind * lvar * lvar list * cty list * cexp
+
+    val mkLabel: unit -> label
+    val labelOf: cexp -> label
+
+    structure Map : ORD_MAP where type Key.ord_key = cexp
+    structure Set : ORD_SET where type Key.ord_key = cexp
+    structure Tbl : MONO_HASH_TABLE where type Key.hash_key = cexp
+
+    structure FunMap : ORD_MAP where type Key.ord_key = function
+    structure FunSet : ORD_SET where type Key.ord_key = function
+    structure FunHashSet : MONO_HASH_SET where type Key.hash_key = function
+    structure FunTbl : MONO_HASH_TABLE where type Key.hash_key = function
 
   end (* signature CPS *)

@@ -82,12 +82,12 @@ structure EtaSplit : ETASPLIT =
 		  | OFFSET(_,v,_,e) => (use v; pass1 e)
 		  | SWITCH(v,_,el) => (use v; app pass1 el)
 		  | BRANCH(_,vl,_,e1,e2) => (app use vl; pass1 e1; pass1 e2)
-		  | SETTER(_,vl,e) => (app use vl; pass1 e)
+                  | SETTER(_,vl,_,e) => (app use vl; pass1 e)
 		  | LOOKER(_,vl,_,_,e) => (app use vl; pass1 e)
 		  | ARITH(_,vl,_,_,e) => (app use vl; pass1 e)
 		  | PURE(_,vl,_,_,e) => (app use vl; pass1 e)
 		  | RCC(_,_,_,vl,_,e) => (app use vl; pass1 e)
-		  | APP(f, vl) => (call f; app use vl)
+                  | APP(_, f, vl) => (call f; app use vl)
 		  | FIX(l, e) =>
 		      let (* Any changes to dosplit had better be reflected here. *)
 			  fun checksplit nil = ()
@@ -114,12 +114,12 @@ structure EtaSplit : ETASPLIT =
 		  | LOOKER(i,vl,w,t,e) => LOOKER(i, vl, w, t, reduce e)
 		  | ARITH(i,vl,w,t,e) => ARITH(i, vl, w, t, reduce e)
 		  | PURE(i,vl,w,t,e) => PURE(i, vl, w, t, reduce e)
-		  | SETTER(i,vl,e) => SETTER(i, vl, reduce e)
+                  | SETTER(i,vl,l,e) => SETTER(i, vl, l, reduce e)
 		  | RCC(k,l,p,vl,wtl,e) => RCC(k, l, p, vl, wtl, reduce e)
-		  | (e as APP(f,vl)) =>
+                  | (e as APP(l,f,vl)) =>
 		     (case alias f
 			of NONE => e
-			 | SOME f' => APP(f',vl))
+                         | SOME f' => APP(l,f',vl))
 		  | FIX(l,e) =>
 		      let fun dosplit nil = nil
 			    | dosplit ((hd as (ESCAPE,f,vl,cl,body))::tl) =
@@ -130,7 +130,7 @@ structure EtaSplit : ETASPLIT =
 					val vl' = map copyLvar vl
 				    in  click "S";
 					makealias(f,VAR f');
-					(NO_INLINE_INTO,f,vl',cl,APP(VAR f',map VAR vl'))::
+                                        (NO_INLINE_INTO,f,vl',cl,APP(mkLabel(),VAR f',map VAR vl'))::
 					(ESCAPE,f',vl,cl,body)::
 					(dosplit tl)
 				    end

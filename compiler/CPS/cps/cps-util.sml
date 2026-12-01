@@ -79,7 +79,7 @@ structure CPSUtil : sig
 		orelse List.exists (fn (_, _, _, _, e) => hasRCC e) fl
 	    | CPS.SWITCH(_, _, ce) => List.exists hasRCC ce
 	    | CPS.BRANCH(_, _, _, c1, c2) => hasRCC c1 orelse hasRCC c2
-	    | CPS.SETTER(_, _, e) => hasRCC e
+            | CPS.SETTER(_, _, _, e) => hasRCC e
 	    | CPS.LOOKER(_, _, _, _, e) => hasRCC e
 	    | CPS.ARITH(_, _, _, _, e) => hasRCC e
 	    | CPS.PURE(_, _, _, _, e) => hasRCC e

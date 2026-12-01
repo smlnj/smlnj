@@ -244,14 +244,14 @@ fun prCluster (fn1::fns) = (
 			      else add (succs, [])
 			  end
 		    fun calls (e, succs) = (case e
-			   of C.APP(C.LABEL l, _) => addEdge (l, succs)
+                           of C.APP(_, C.LABEL l, _) => addEdge (l, succs)
 			    | C.APP _ => succs
 			    | C.RECORD(_, _, _, e) => calls (e, succs)
 			    | C.SELECT(_, _, _, _, e) => calls (e, succs)
 			    | C.OFFSET(_, _, _, e) => calls (e, succs)
 			    | C.SWITCH(_, _, es) => List.foldl calls succs es
 			    | C.BRANCH(_, _, _, e1, e2) => calls (e2, calls (e1, succs))
-			    | C.SETTER(_, _, e) => calls (e, succs)
+                            | C.SETTER(_, _, _, e) => calls (e, succs)
 			    | C.LOOKER(_, _, _, _, e) => calls (e, succs)
 			    | C.ARITH(_, _, _, _, e) => calls (e, succs)
 			    | C.PURE(_, _, _, _, e) => calls (e, succs)
@@ -380,14 +380,14 @@ fun prCluster (fn1::fns) = (
     fun checkForHeader (entry, frags) = let
 	  val (fk, entryLab, params, tys, body) = entry
 	  fun hasBackEdge e = (case e
-		 of C.APP(C.LABEL l, _) => (l = entryLab)
+                 of C.APP(_, C.LABEL l, _) => (l = entryLab)
 		  | C.APP _ => false
 		  | C.RECORD(_, _, _, e) => hasBackEdge e
 		  | C.SELECT(_, _, _, _, e) => hasBackEdge e
 		  | C.OFFSET(_, _, _, e) => hasBackEdge e
 		  | C.SWITCH(_, _, es) => List.exists hasBackEdge es
 		  | C.BRANCH(_, _, _, e1, e2) => (hasBackEdge e1 orelse hasBackEdge e2)
-		  | C.SETTER(_, _, e) => hasBackEdge e
+                  | C.SETTER(_, _, _, e) => hasBackEdge e
 		  | C.LOOKER(_, _, _, _, e) => hasBackEdge e
 		  | C.ARITH(_, _, _, _, e) => hasBackEdge e
 		  | C.PURE(_, _, _, _, e) => hasBackEdge e
@@ -402,11 +402,12 @@ fun prCluster (fn1::fns) = (
 		val params' = List.map (fn _ => LV.mkLvar()) params
 	      (* the new entry function just jumps to the loop header *)
 		val entry' =
-		     (fk, entryLab, params', tys, C.APP(C.LABEL hdrLab, List.map C.VAR params'))
+                     (fk, entryLab, params', tys,
+                      C.APP(C.mkLabel(), C.LABEL hdrLab, List.map C.VAR params'))
 	      (* rewrite jumps to `entryLab` with jumps to `hdrLab` *)
 		fun rewrite e = (case e
-		       of C.APP(C.LABEL l, args) => if (l = entryLab)
-			    then C.APP(C.LABEL hdrLab, args)
+                       of C.APP(lab, C.LABEL l, args) => if (l = entryLab)
+                            then C.APP(lab, C.LABEL hdrLab, args)
 			    else e
 			| C.APP _ => e
 			| C.RECORD(rk, args, lv, e) => C.RECORD(rk, args, lv, rewrite e)
@@ -415,7 +416,7 @@ fun prCluster (fn1::fns) = (
 			| C.SWITCH(v, id, es) => C.SWITCH(v, id, List.map rewrite es)
 			| C.BRANCH(p, vs, id, e1, e2) =>
 			    C.BRANCH(p, vs, id, rewrite e1, rewrite e2)
-			| C.SETTER(p, vs, e) => C.SETTER(p, vs, rewrite e)
+                        | C.SETTER(p, vs, lab, e) => C.SETTER(p, vs, lab, rewrite e)
 			| C.LOOKER(p, vs, lv, ty, e) => C.LOOKER(p, vs, lv, ty, rewrite e)
 			| C.ARITH(p, vs, lv, ty, e) => C.ARITH(p, vs, lv, ty, rewrite e)
 			| C.PURE(p, vs, lv, ty, e) => C.PURE(p, vs, lv, ty, rewrite e)
