@@ -57,7 +57,7 @@ structure StrEqlCnv : sig
 		val tmp = LV.mkLvar()
 		in
 		  C.SELECT(i, C.VAR dp, tmp, wordTy,
-		    C.BRANCH(neqTest, [C.VAR tmp, num w], LV.mkLvar(), falseExp, k))
+                    C.mkBRANCH(neqTest, [C.VAR tmp, num w], falseExp, k))
 		end
 	  in
 	  (* partition the literal into word-sized chunks *)
@@ -70,7 +70,7 @@ structure StrEqlCnv : sig
 		in
 		  C.FIX([falseCont],
                     withStrData (List.foldri
-                      (fn arg => mkTest (C.APP(C.mkLabel(), C.VAR kFalse, [])) arg)
+                      (fn arg => mkTest (C.mkAPP(C.VAR kFalse, [])) arg)
                         e1 words))
 		end
 	    else if (nw = 1)

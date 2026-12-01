@@ -101,9 +101,9 @@ val rec reduce =
 			    val f' = LV.mkLvar()
 			in click "u";
 			    (NO_INLINE_INTO,f,k'::vl',ct::cl,
-                             FIX([(gk,g',ul',cl',APP(mkLabel(),VAR f',
-						     map VAR (ul' @ vl')))],
-                                 APP(mkLabel(),VAR(k'),[VAR g'])))
+                             FIX([(gk,g',ul',cl',mkAPP(VAR f',
+                                                       map VAR (ul' @ vl')))],
+                                 mkAPP(VAR(k'),[VAR g'])))
 			    ::uncurry(fk,f',ul@vl,cl'@cl,body2)
 			end
                      else [reduce_body(fd)]

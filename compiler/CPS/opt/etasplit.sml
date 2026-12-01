@@ -130,7 +130,7 @@ structure EtaSplit : ETASPLIT =
 					val vl' = map copyLvar vl
 				    in  click "S";
 					makealias(f,VAR f');
-                                        (NO_INLINE_INTO,f,vl',cl,APP(mkLabel(),VAR f',map VAR vl'))::
+                                        (NO_INLINE_INTO,f,vl',cl,mkAPP(VAR f',map VAR vl'))::
 					(ESCAPE,f',vl,cl,body)::
 					(dosplit tl)
 				    end

@@ -52,9 +52,9 @@ structure Num64Cnv : sig
     fun num n = C.NUM{ival=n, ty={sz = 32, tag = false}}
     fun tagNum n = C.NUM{ival=n, ty={sz = 31, tag = true}}
     fun uIf (oper, a, b, tr, fl) = (* unsigned conditional *)
-	  C.BRANCH(P.CMP{oper=oper, kind=ui32}, [a, b], LV.mkLvar(), tr, fl)
+          C.mkBRANCH(P.CMP{oper=oper, kind=ui32}, [a, b], tr, fl)
     fun sIf (oper, a, b, tr, fl) = (* signed conditional *)
-	  C.BRANCH(P.CMP{oper=oper, kind=si32}, [a, b], LV.mkLvar(), tr, fl)
+          C.mkBRANCH(P.CMP{oper=oper, kind=si32}, [a, b], tr, fl)
     fun ifzero (v, tr, fl) = uIf(P.EQL, v, zero, tr, fl)
     fun pure (rator, args, ty, k) = let
 	  val x = LV.mkLvar()
@@ -86,7 +86,7 @@ structure Num64Cnv : sig
 		in
 		  C.FIX(
 		    [(C.CONT, rk, [res], [resTy], ce)],
-                    C.APP(C.mkLabel(), f, C.VAR rk :: args))
+                    C.mkAPP(f, C.VAR rk :: args))
 		end
 	  in
 	    case ce
@@ -105,7 +105,7 @@ structure Num64Cnv : sig
 	  val fnId = LV.mkLvar()
 	  in
 	    C.FIX([(C.CONT, fnId, [res], [pairTy], cexp)],
-              k (fn v => C.APP(C.mkLabel(), C.VAR fnId, [v])))
+              k (fn v => C.mkAPP(C.VAR fnId, [v])))
 	  end
 
     fun toRes64 (hi, lo, res, cexp) =
@@ -369,9 +369,9 @@ structure Num64Cnv : sig
       fun w64Cmp (cmpHi, cmpLo) (n1, n2, tr, fl) = let
 	  (* continuations for the branches so that we can avoid code duplication *)
 	    val trFnId = LV.mkLvar()
-            fun tr' () = C.APP(C.mkLabel(), C.VAR trFnId, [])
+            fun tr' () = C.mkAPP(C.VAR trFnId, [])
 	    val flFnId = LV.mkLvar()
-            fun fl' () = C.APP(C.mkLabel(), C.VAR flFnId, [])
+            fun fl' () = C.mkAPP(C.VAR flFnId, [])
 	    in
 	    (* NOTE: closure conversion requires that there only be one continuation
 	     * function per FIX!
@@ -497,9 +497,9 @@ structure Num64Cnv : sig
       fun i64Cmp (cmpHi, cmpLo) (n1, n2, tr, fl) = let
 	  (* continuations for the branches so that we can avoid code duplication *)
 	    val trFnId = LV.mkLvar()
-            fun tr' () = C.APP(C.mkLabel(), C.VAR trFnId, [])
+            fun tr' () = C.mkAPP(C.VAR trFnId, [])
 	    val flFnId = LV.mkLvar()
-            fun fl' () = C.APP(C.mkLabel(), C.VAR flFnId, [])
+            fun fl' () = C.mkAPP(C.VAR flFnId, [])
 	    in
 	    (* NOTE: closure conversion requires that there only be one continuation
 	     * function per FIX!
@@ -534,7 +534,7 @@ structure Num64Cnv : sig
 	      val v = LV.mkLvar()
 	      val ce' = C.ARITH(P.TEST{from=32, to=toSz}, [C.VAR v], res, resTy, ce)
 	      in
-                C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.APP (C.mkLabel(), f, [C.VAR rk, x]))
+                C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.mkAPP (f, [C.VAR rk, x]))
 	      end
 	    else mkApplyWithReturn (f, [x], res, resTy, ce)
       | test64To _ = bug "test64To"
@@ -547,7 +547,7 @@ structure Num64Cnv : sig
 	      val v = LV.mkLvar()
 	      val ce' = C.ARITH(P.TESTU{from=32, to=toSz}, [C.VAR v], res, resTy, ce)
 	      in
-                C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.APP (C.mkLabel(), f, [C.VAR rk, x]))
+                C.FIX([(C.CONT, rk, [v], [raw32Ty], ce')], C.mkAPP (f, [C.VAR rk, x]))
 	      end
 	    else mkApplyWithReturn (f, [x], res, resTy, ce)
       | testu64To _ = bug "testu64To"

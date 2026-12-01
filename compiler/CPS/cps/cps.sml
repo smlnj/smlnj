@@ -238,6 +238,11 @@ structure CPS : CPS =
 
   val mkLabel = LambdaVar.mkLvar
 
+  fun mkAPP (f, args) = APP (mkLabel (), f, args)
+  fun mkSWITCH (v, cases) = SWITCH (v, mkLabel (), cases)
+  fun mkBRANCH (test, args, k1, k2) = BRANCH (test, args, mkLabel (), k1, k2)
+  fun mkSETTER (oper, args, k) = SETTER (oper, args, mkLabel (), k)
+
   fun labelOf (RECORD (_, _, x, _)) = x
     | labelOf (SELECT (_, _, x, _, _)) = x
     | labelOf (OFFSET (_, _, x, _)) = x

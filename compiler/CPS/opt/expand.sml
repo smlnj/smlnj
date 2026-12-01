@@ -499,7 +499,7 @@ fun expand {function=(fkind,fvar,fargs,ctyl,cexp),unroll,bodysize,click,afterClo
 				 click "!"; debugprint(LV.prLvar f);
 				 enter 0 (fk,f',vl',cl,e');
 				 (fk,f,vl,cl,FIX([(fk,f',vl',cl,e')],
-                                                 APP(mkLabel(), label f', map VAR vl)))
+                                                 mkAPP(label f', map VAR vl)))
 			     end
 			else (fk,f,vl,cl,gamma e)
 		      | _ => z)		(* cannot happen *)

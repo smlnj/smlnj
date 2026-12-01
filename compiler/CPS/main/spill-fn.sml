@@ -796,8 +796,8 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
         fun emitSpill(w, e) = (case findSpill w
                of NONE => e
                 | SOME(spillRecord, off, cty) =>
-                    CPS.SETTER(P.RAWUPDATE cty, [spillRecord, tagInt off, CPS.VAR w],
-                      CPS.mkLabel(), e)
+                    CPS.mkSETTER(P.RAWUPDATE cty,
+                      [spillRecord, tagInt off, CPS.VAR w], e)
               (* end case *))
 
         (*
@@ -833,10 +833,9 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
          *    record.offset <- v.path ; e
          *)
         fun initRecordItem (record, rk, offset, v, path, e) = let
-              fun e' x = CPS.SETTER(
+              fun e' x = CPS.mkSETTER(
                     P.RAWUPDATE recElemTy,
                     [CPS.VAR record, tagInt offset, CPS.VAR x],
-                    CPS.mkLabel(),
                     e)
               in
                 proj (v, path, e')
@@ -849,7 +848,7 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
 (* FIXME: note that `rk` can be RK_RECORD or RK_CONT, which is kind of bogus. *)
             val e = emitSpill(record, e)
             val p = P.RAWUPDATE recElemTy
-            fun init((i, c),e) = CPS.SETTER(p,[CPS.VAR record, tagInt i, c], CPS.mkLabel(), e)
+            fun init((i, c),e) = CPS.mkSETTER(p,[CPS.VAR record, tagInt i, c], e)
             val e = foldr init e consts
             in
               CPS.PURE(P.RAWRECORD(SOME rk), [tagInt len], record, U.BOGt, e)

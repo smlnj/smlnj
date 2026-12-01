@@ -403,7 +403,7 @@ fun prCluster (fn1::fns) = (
 	      (* the new entry function just jumps to the loop header *)
 		val entry' =
                      (fk, entryLab, params', tys,
-                      C.APP(C.mkLabel(), C.LABEL hdrLab, List.map C.VAR params'))
+                      C.mkAPP(C.LABEL hdrLab, List.map C.VAR params'))
 	      (* rewrite jumps to `entryLab` with jumps to `hdrLab` *)
 		fun rewrite e = (case e
                        of C.APP(lab, C.LABEL l, args) => if (l = entryLab)

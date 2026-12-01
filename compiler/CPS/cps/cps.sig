@@ -215,6 +215,12 @@ signature CPS =
     val mkLabel: unit -> label
     val labelOf: cexp -> label
 
+  (* constructors that allocate a fresh label *)
+    val mkAPP : value * value list -> cexp
+    val mkSWITCH : value * cexp list -> cexp
+    val mkBRANCH : P.branch * value list * cexp * cexp -> cexp
+    val mkSETTER : P.setter * value list * cexp -> cexp
+
     structure Map : ORD_MAP where type Key.ord_key = cexp
     structure Set : ORD_SET where type Key.ord_key = cexp
     structure Tbl : MONO_HASH_TABLE where type Key.hash_key = cexp

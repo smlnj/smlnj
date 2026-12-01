@@ -227,7 +227,7 @@ val rec reduce =
 		    let val (nargs,ncl,bt) = newargs(al,vl,cl)
 			val wl = map LV.dupLvar vl
 		    in
-                        (fk,f,wl,cl,APP(mkLabel(),VAR f,map VAR wl))::
+                        (fk,f,wl,cl,mkAPP(VAR f,map VAR wl))::
 			(fk,f',nargs,ncl,bt body) :: process_args rest
 		    end
 	         | _ => fdef :: process_args rest)
