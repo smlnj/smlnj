@@ -216,8 +216,8 @@ structure PPCps : PPCPS =
 			space n; sayv v; say "+"; say(Int.toString i); say " -> ";
 			sayv(VAR w); nl(); f c)
                   | f (APP(l,w,vl)) = (
-                        space n; say "["; sayv (VAR l); say "] ";
-                        sayv w; say "("; sayvlist vl; say ")\n")
+                        space n; sayv w; say "("; sayvlist vl; say ") ";
+                        say "["; sayv (VAR l); say "]\n")
 		  | f (FIX(bl,c)) = let
 			fun g (_,v,wl,cl,d) = (
 				space n; sayv(VAR v); say "(";
