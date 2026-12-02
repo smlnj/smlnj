@@ -7,19 +7,18 @@
  *)
 
 signature CFA = sig
-  type functions = { known: LabelledCPS.function list, unknown: bool }
-  type variables = { known: LabelledCPS.lvar list, escape: bool }
+  type functions = { known: CPS.function list, unknown: bool }
+  type variables = { known: CPS.lvar list, escape: bool }
   type result = {
     lookup: LambdaVar.lvar -> functions option,
-    flow  : LabelledCPS.function -> variables
+    flow  : CPS.function -> variables
   }
-  val analyze : SyntacticInfo.t * LabelledCPS.function -> result
+  val analyze : SyntacticInfo.t * CPS.function -> result
 end
 
 structure CFA :> CFA = struct
 
-  structure LCPS = LabelledCPS
-  structure Syn  = SyntacticInfo
+  structure Syn = SyntacticInfo
 
   exception Impossible of string
 
@@ -52,19 +51,19 @@ structure CFA :> CFA = struct
   end
 
   type lvar = LV.lvar
-  type functions = { known: LabelledCPS.function list, unknown: bool }
-  type variables = { known: LabelledCPS.lvar list, escape: bool }
+  type functions = { known: CPS.function list, unknown: bool }
+  type variables = { known: CPS.lvar list, escape: bool }
   type result = {
     lookup: LambdaVar.lvar -> functions option,
-    flow  : LabelledCPS.function -> variables
+    flow  : CPS.function -> variables
   }
 
   structure Value :> sig
-    datatype t = Function  of LCPS.function
+    datatype t = Function  of CPS.function
                | Record    of int * lvar
                | RecordAny of int
                | Mutable   of lvar
-               | Value     of LCPS.cty (* TODO: flatten *)
+               | Value     of CPS.cty (* TODO: flatten *)
 
     val hash : t -> word
     val same : t * t -> bool
@@ -73,11 +72,11 @@ structure CFA :> CFA = struct
     structure Set : ORD_SET where type Key.ord_key = t
     structure HashSet : MONO_HASH_SET where type Key.hash_key = t
   end = struct
-    datatype t = Function  of LCPS.function
+    datatype t = Function  of CPS.function
                | Record    of int * lvar
                | RecordAny of int
                | Mutable   of lvar
-               | Value     of LCPS.cty
+               | Value     of CPS.cty
 
     fun hash v =
       let val funtag = 0w0
@@ -91,6 +90,7 @@ structure CFA :> CFA = struct
             | hashTy (CPS.FUNt)   = 0w2
             | hashTy (CPS.FLTt _) = 0w3
             | hashTy (CPS.CNTt _) = 0w4
+            | hashTy (CPS.ENUMt)  = 0w5
       in  case v
             of Function f => hashCombine (funtag, hashvar (#2 f))
              | Record (i, v) => hashCombine (Word.fromInt i + 0w4, hashvar v)
@@ -107,6 +107,7 @@ structure CFA :> CFA = struct
       | same (Value ty1, Value ty2) =
           (case (ty1, ty2) (* Do we only care about the first level? *)
              of (CPS.NUMt _, CPS.NUMt _) => true
+              | (CPS.ENUMt, CPS.ENUMt) => true
               | (CPS.PTRt _, CPS.PTRt _) => true
               | (CPS.FUNt, CPS.FUNt) => true
               | (CPS.FLTt _, CPS.FLTt _) => true
@@ -135,6 +136,9 @@ structure CFA :> CFA = struct
              of (CPS.NUMt _, CPS.NUMt _) => EQUAL
               | (CPS.NUMt _, _) => GREATER
               | (_, CPS.NUMt _) => LESS
+              | (CPS.ENUMt, CPS.ENUMt) => EQUAL
+              | (CPS.ENUMt, _) => GREATER
+              | (_, CPS.ENUMt) => LESS
               | (CPS.PTRt _, CPS.PTRt _) => EQUAL
               | (CPS.PTRt _, _) => GREATER
               | (_, CPS.PTRt _) => LESS
@@ -171,7 +175,7 @@ structure CFA :> CFA = struct
   structure Fact :> sig
     datatype t = >-> of lvar * lvar
                | --> of Value.t * lvar
-               | /-- of LCPS.function
+               | /-- of CPS.function
                | --/ of lvar
 
     val toString : t -> string
@@ -185,7 +189,7 @@ structure CFA :> CFA = struct
   end = struct
     datatype t = >-> of lvar * lvar
                | --> of Value.t * lvar
-               | /-- of LCPS.function
+               | /-- of CPS.function
                | --/ of lvar
 
     fun toString (x >-> y) = concat [LV.lvarName x, " >-> ", LV.lvarName y]
@@ -233,7 +237,7 @@ structure CFA :> CFA = struct
 
   datatype fact  = datatype Fact.t
   datatype value = datatype Value.t
-  datatype cexp  = datatype LCPS.cexp
+  datatype cexp  = datatype CPS.cexp
   datatype either = datatype Either.either
 
   structure FactUnorderedQueue :> sig
@@ -329,10 +333,8 @@ structure CFA :> CFA = struct
     val forallValuesOf : t -> lvar -> (Value.t -> unit) -> unit
     val transitivity   : t -> Value.t * lvar -> (Fact.t -> unit) -> unit
     val lookup : t -> lvar -> functions option
-    val getFlow : t -> LCPS.function -> variables
+    val getFlow : t -> CPS.function -> variables
     val dump : t -> unit
-    val dumpFlowGraph : t -> unit
-    val dumpClosureDependency : Syn.t * t -> unit
   end = struct
     type t = {
       (* row(i) = { j | i >-> j ∈ R }*)
@@ -342,7 +344,7 @@ structure CFA :> CFA = struct
       (* sink = { v | --/ v } *)
       sink   : LV.MonoSet.set,
       (* escape = { f | /-- f } *)
-      escape : LCPS.FunMonoSet.set
+      escape : CPS.FunHashSet.set
     }
 
     structure LVS = LV.MonoSet
@@ -354,7 +356,7 @@ structure CFA :> CFA = struct
       row = LV.Tbl.mkTable (hint, FactSet),
       store = LV.Tbl.mkTable (hint, FactSet),
       sink  = LV.MonoSet.mkEmpty (hint div 5),
-      escape = LCPS.FunMonoSet.mkEmpty (hint div 5)
+      escape = CPS.FunHashSet.mkEmpty (hint div 5)
     }
 
     fun add ({row, store, sink, escape}: t) =
@@ -374,10 +376,10 @@ structure CFA :> CFA = struct
               | NONE =>
                   (LV.Tbl.insert store (x, VS.mkSingleton v); true))
        | /-- f =>
-          if LCPS.FunMonoSet.member (escape, f) then
+          if CPS.FunHashSet.member (escape, f) then
             false
           else
-            (LCPS.FunMonoSet.add (escape, f); true)
+            (CPS.FunHashSet.add (escape, f); true)
        | --/ v =>
           if LVS.member (sink, v) then false else (LVS.add (sink, v); true)
 
@@ -391,7 +393,7 @@ structure CFA :> CFA = struct
               of SOME set => VS.member (set, v)
                | NONE     => false)
        | /-- f =>
-           LCPS.FunMonoSet.member (escape, f)
+           CPS.FunHashSet.member (escape, f)
        | --/ v =>
            LVS.member (sink, v)
 
@@ -451,7 +453,7 @@ structure CFA :> CFA = struct
 
     fun getFlow ({escape, row, ...}: t) f =
       let val name = #2 f
-          val escape = LCPS.FunMonoSet.member (escape, f)
+          val escape = CPS.FunHashSet.member (escape, f)
       in  case LVT.find row name
             of NONE => { known=[name], escape=escape }
              | SOME set => { known=name :: LVS.toList set, escape=escape }
@@ -500,14 +502,14 @@ structure CFA :> CFA = struct
           (* val () = histogram (LVT.foldi storeSizes [] store) *)
           (* val () = print ("x >-> y: " ^ sum (LVT.foldi rowSizes [] row) ^ "\n") *)
           (* val () = print ("v --> y: " ^ sum (LVT.foldi storeSizes [] store) ^ "\n") *)
-          (* val () = print ("/-- f: " ^ sum [LCPS.FunMonoSet.numItems escape] ^ "\n") *)
+          (* val () = print ("/-- f: " ^ sum [CPS.FunHashSet.numItems escape] ^ "\n") *)
           (* val () = print ("--/ v: " ^ sum [LVS.numItems sink] ^ "\n") *)
       in
           LVT.appi prow row;
           LVT.appi pstore store;
           puts ["/-- {",
                 String.concatWithMap " " (LV.lvarName o #2)
-                (LCPS.FunMonoSet.listItems escape),
+                (CPS.FunHashSet.listItems escape),
                 "}\n"];
           puts ["--/ {",
                 String.concatWithMap " " LV.lvarName (LVS.listItems sink),
@@ -515,128 +517,6 @@ structure CFA :> CFA = struct
           ()
       end
 
-    local open DotLanguage in
-    fun dumpFlowGraph ({row, store, sink, escape}) =
-      let val dot = empty (true, "flow-graph")
-          val functions = LCPS.FunMonoSet.mkEmpty 32
-          fun collectFunctions values =
-            let fun chk (Function f) = LCPS.FunMonoSet.add (functions, f)
-                  | chk _ = ()
-            in  VS.app chk values
-            end
-          val () = LVT.app collectFunctions store
-          fun fromF f =
-            let val name = LV.lvarName (#2 f)
-                val fname = "[F]" ^ name
-                val node =
-                  if LCPS.FunMonoSet.member (escape, f) then
-                    NODE (name, [("label", fname), ("color", "red")])
-                  else
-                    NODE (name, [("label", fname)])
-            in  [node]
-            end
-          fun fromV v =
-            if LVS.member (sink, v) then
-              NODE (LV.lvarName v, [("color", "red")])
-            else
-              NODE (LV.lvarName v, [])
-          fun reachable functions =
-            let val set = LVS.mkEmpty 32
-                fun dfs n =
-                  if LVS.member (set, n) then
-                    ()
-                  else
-                    (LVS.add (set, n);
-                     (case LVT.find row n
-                        of SOME ys => LVS.app dfs ys
-                         | NONE => ()))
-            in  LCPS.FunMonoSet.app (fn f => dfs (#2 f)) functions;
-                set
-            end
-          val reachableVs = reachable functions
-          fun prow (x, set, dot) =
-            let fun collect (y, edges) =
-                  (EDGE (LV.lvarName x, LV.lvarName y, []) :: edges)
-            in  if LVS.member (reachableVs, x) then
-                  <+< (dot, LVS.fold collect [] set)
-                else
-                  dot
-            end
-          fun run dot =
-            let
-                val dot =
-                  LCPS.FunMonoSet.fold (fn (f, d) => <+< (d, fromF f))
-                    dot functions
-                val dot =
-                  LVS.fold (fn (v, d) =>
-                    if LVS.member (reachableVs, v) then
-                      << (d, fromV v)
-                    else d) dot sink
-                val dot = LVT.foldi prow dot row
-            in  dot
-            end
-      in  dump (run (<+< (dot, [ATTR "rankdir=\"LR\"", ATTR "rank=source"])))
-      end
-    fun dumpClosureDependency (syn, {row, store, sink, escape}) =
-      let val dot = empty (true, "dependency-graph")
-          val functions = LCPS.FunMonoSet.mkEmpty 32
-          fun collectFunctions values =
-            let fun chk (Function f) = LCPS.FunMonoSet.add (functions, f)
-                  | chk _ = ()
-            in  VS.app chk values
-            end
-          val () = LVT.app collectFunctions store
-          fun fromF (f, fv) =
-            let val name = LV.lvarName (#2 f)
-                val closure =
-                  concat ["Closure ", name, "<", String.concatWithMap ", "
-                             LV.lvarName (LV.Set.listItems fv), ">"]
-                val node =
-                  if LCPS.FunMonoSet.member (escape, f) then
-                    NODE (name, [("label", closure), ("color", "red")])
-                  else
-                    NODE (name, [("label", closure)])
-            in  node
-            end
-          fun fromV v =
-            if LVS.member (sink, v) then
-              NODE (LV.lvarName v, [("color", "red")])
-            else
-              NODE (LV.lvarName v, [])
-          fun pf (function as (_, name, _, _, _), dot) =
-            let val fv = LV.Set.subtract ((Syn.fv syn function), name)
-                val self = fromF (function, fv)
-                fun dofv (v, dot) =
-                  (case LVT.find store v
-                     of SOME values =>
-                          let val fs = VS.fold
-                            (fn (Function f, acc) => f :: acc
-                              | (_, acc) => acc) [] values
-                          in  case fs
-                                of [] => dot
-                                 | _ =>
-                                     <+< (dot, fromV v ::
-                                               EDGE (LV.lvarName v, LV.lvarName
-                                               name, []) ::
-                                       foldl (fn (f, edges) =>
-                                         if LV.same (#2 f, v) then edges
-                                         else
-                                         (EDGE (LV.lvarName (#2 f),
-                                                LV.lvarName v,
-                                                [("style", "dotted")]) :: edges))
-                                         [] fs)
-                          end
-                      | NONE => dot)
-            in  LV.Set.foldl dofv (<< (dot, self)) fv
-            end
-
-          fun run dot =
-            let val dot = LCPS.FunMonoSet.fold pf dot functions
-            in  dot
-            end
-      in  dump (run (<+< (dot, [ATTR "rankdir=\"LR\"", ATTR "rank=source"])))
-      end
-    end
   end
 
   structure Profiler :> sig
@@ -698,13 +578,11 @@ structure CFA :> CFA = struct
     val dump : ctx -> unit
     val forallValuesOf : ctx -> lvar -> (Value.t -> unit) -> unit
     val merge : ctx -> lvar * lvar -> unit
-    val forallUsesOf   : ctx -> lvar -> (LCPS.cexp -> unit) -> unit
+    val forallUsesOf   : ctx -> lvar -> (CPS.cexp -> unit) -> unit
     val transitivity   : ctx -> Value.t * lvar -> unit
     val member : ctx -> Fact.t -> bool
     val hasMutFlowTo : ctx -> lvar -> bool
     val result : ctx -> result
-    val dumpFlowGraph : ctx -> unit
-    val dumpClosureDependency : ctx -> unit
     (* val summary : ctx -> unit *)
   end = struct
     type ctx = {
@@ -730,7 +608,7 @@ structure CFA :> CFA = struct
 
     fun forallUsesOf ({syn, ...}: ctx) x f =
       let val set = Syn.usePoints syn x
-      in  LCPS.Set.app f set
+      in  CPS.Set.app f set
       end
 
     fun merge ({facts, todo, ...}: ctx) (src, dst) =
@@ -764,9 +642,6 @@ structure CFA :> CFA = struct
     fun result ({facts, ...}: ctx) =
       { lookup=FactSet.lookup facts, flow=FactSet.getFlow facts }
 
-    fun dumpFlowGraph ({facts, ...}: ctx) = FactSet.dumpFlowGraph facts
-    fun dumpClosureDependency ({facts, syn, ...}: ctx) =
-      FactSet.dumpClosureDependency (syn, facts)
 
     (* fun summary ({facts, ...}: ctx) = *)
     (*   (print "Escaping: {"; *)
@@ -815,10 +690,10 @@ structure CFA :> CFA = struct
     | fromType (v, CPS.FLTt _) = NONE
     | fromType (v, ty) = SOME (Value ty --> v)
 
-  fun fieldOf (fields : (lvar * CPS.value * CPS.accesspath) list, v) : int * lvar =
-    let fun check (_, CPS.VAR w, CPS.OFFp 0) = LV.same (v, w)
-          | check (_, CPS.VAR _, _) = offset ()
-          | check (_, _, _) = false
+  fun fieldOf (fields : (CPS.value * CPS.accesspath) list, v) : int * lvar =
+    let fun check (CPS.VAR w, CPS.OFFp 0) = LV.same (v, w)
+          | check (CPS.VAR _, _) = offset ()
+          | check (_, _) = false
     in  case List.findi (check o #2) fields
           of SOME (i, _) => (i, v)
            | NONE => raise Impossible "bug: indexOf not found"
@@ -832,39 +707,39 @@ structure CFA :> CFA = struct
         | add' NONE = ()
       fun walkB (f as (kind, name, args, tys, body)) =
             (add (Function f --> name); walk body)
-      and walk (RECORD (label, CPS.RK_VECTOR, values, dest, cexp)) = walk cexp
-        | walk (RECORD (_, _, values, dest, cexp)) = walk cexp
-        | walk (SELECT (_, _, _, _, _, cexp)) = walk cexp
+      and walk (RECORD (CPS.RK_VECTOR, values, dest, cexp)) = walk cexp
+        | walk (RECORD (_, values, dest, cexp)) = walk cexp
+        | walk (SELECT (_, _, _, _, cexp)) = walk cexp
         | walk (OFFSET _) = offset ()
         | walk (APP _) = ()
-        | walk (FIX (_, bindings, cexp)) = (app walkB bindings; walk cexp)
-        | walk (SWITCH (_, _, _, branches)) = app walk branches
-        | walk (BRANCH (_, _, _, _, te, fe)) = (walk te; walk fe)
-        | walk (SETTER (_, CPS.P.SETVAR, [CPS.VAR v], cexp)) =
+        | walk (FIX (bindings, cexp)) = (app walkB bindings; walk cexp)
+        | walk (SWITCH (_, _, branches)) = app walk branches
+        | walk (BRANCH (_, _, _, te, fe)) = (walk te; walk fe)
+        | walk (SETTER (CPS.P.SETVAR, [CPS.VAR v], _, cexp)) =
             (add (--/ v); walk cexp)
         | walk (SETTER (_, _, _, cexp)) = walk cexp
-        | walk (LOOKER (_, CPS.P.GETVAR, _, dest, cty, cexp)) =
+        | walk (LOOKER (CPS.P.GETVAR, _, dest, cty, cexp)) =
             (add' (fromType (dest, cty)); walk cexp)
-        | walk (LOOKER (_, CPS.P.GETHDLR, _, dest, _, cexp)) =
+        | walk (LOOKER (CPS.P.GETHDLR, _, dest, _, cexp)) =
             (add (Value CPS.FUNt --> dest); walk cexp)
-        | walk (LOOKER (_, _, _, _, _, cexp)) = walk cexp
-        | walk (ARITH (_, _, _, dest, ty, cexp)) =
+        | walk (LOOKER (_, _, _, _, cexp)) = walk cexp
+        | walk (ARITH (_, _, dest, ty, cexp)) =
             (add (Value ty --> dest); walk cexp)
-        | walk (PURE (label, CPS.P.MAKEREF, values, dest, _, cexp)) =
+        | walk (PURE (CPS.P.MAKEREF, values, dest, _, cexp)) =
             (* Initialize makeref flows lazily. This makes the analysis a lot
              * faster while sacrificing a little precision. Having a flow for
              * this value means that the records that encapsulate it must keep
              * track of it. Since most refs are not functions, it is wasteful to
              * eagerly initialize it. *)
             walk cexp
-        | walk (PURE (label, CPS.P.NEWARRAY0, _, dest, _, cexp)) =
-            (add (Mutable label --> dest); walk cexp)
-        | walk (PURE (label, CPS.P.MKSPECIAL, values, dest, _, cexp)) =
+        | walk (PURE (CPS.P.NEWARRAY0, _, dest, _, cexp)) =
+            (add (Mutable dest --> dest); walk cexp)
+        | walk (PURE (CPS.P.MKSPECIAL, values, dest, _, cexp)) =
             let val (_, v) = twoArgs values
-            in  add (Mutable label --> dest); add' (flowValue (v, label)); walk cexp
+            in  add (Mutable dest --> dest); add' (flowValue (v, dest)); walk cexp
             end
-        | walk (PURE (label, _, _, _, _, cexp)) = walk cexp
-        | walk (RCC (_, _, _, _, _, results, cexp)) =
+        | walk (PURE (_, _, _, _, cexp)) = walk cexp
+        | walk (RCC (_, _, _, _, results, cexp)) =
             (app (add' o fromType) results; walk cexp)
     in
       add (/-- cps); walkB cps; ctx
@@ -903,7 +778,7 @@ structure CFA :> CFA = struct
                        * not match. This function can't be used here *)
                       ListPair.appEq (add' o flowValue) (args, formals)
                     else ()
-                | SETTER (_, CPS.P.SETHDLR, _, _) => add (/-- func)
+                | SETTER (CPS.P.SETHDLR, _, _, _) => add (/-- func)
                 | cexp => record (cexp, x))
         | propagateValue (Value (CPS.FUNt|CPS.CNTt _), x) =
             forallUsesOf x
@@ -917,37 +792,37 @@ structure CFA :> CFA = struct
                 | cexp => record (cexp, x))
         | propagateValue (Record (i', v), x) =
             forallUsesOf x
-              (fn SELECT (_, i, _, dest, _, _) =>
+              (fn SELECT (i, _, dest, _, _) =>
                     if i = i' then add (v >-> dest) else ()
                 | cexp => record (cexp, x))
         | propagateValue (RecordAny i', x) =
             forallUsesOf x
-              (fn SELECT (_, i, _, dest, ty, _) =>
+              (fn SELECT (i, _, dest, ty, _) =>
                     if i = i' then add' (fromType (dest, ty)) else ()
-                | RECORD (_, _, fields, dest, _) =>
+                | RECORD (_, fields, dest, _) =>
                     add (RecordAny (#1 (fieldOf (fields, x))) --> dest)
                 | _ => ())
         | propagateValue (Mutable r, x) =
             forallUsesOf x
               (* TODO: ignore unboxed assign, handle update *)
-              (fn SETTER (_, (CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN|CPS.P.SETSPECIAL), args, _) =>
+              (fn SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN|CPS.P.SETSPECIAL), args, _, _) =>
                     let val (_, rhs) = twoArgs args
                     in  add' (flowValue (rhs, r))
                     end
-                | SETTER (_, (CPS.P.UNBOXEDUPDATE|CPS.P.UPDATE), args, _) =>
+                | SETTER ((CPS.P.UNBOXEDUPDATE|CPS.P.UPDATE), args, _, _) =>
                     let val (_, _, rhs) = threeArgs args
                     in  add' (flowValue (rhs, r))
                     end
-                | LOOKER (_, (CPS.P.DEREF|CPS.P.SUBSCRIPT|CPS.P.GETSPECIAL), _, dest, _, _) =>
+                | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT|CPS.P.GETSPECIAL), _, dest, _, _) =>
                     add (r >-> dest)
                 | cexp => record (cexp, x))
         | propagateValue (Value ty, x) =
             forallUsesOf x
-              (fn SELECT (_, _, value, dest, ty, _) =>
+              (fn SELECT (_, value, dest, ty, _) =>
                     add' (fromType (dest, ty))
                 | APP (_, f, args) =>
                     () (* Uniform value cannot be used as a function *)
-                | LOOKER (_, _, _, dest, ty, _) =>
+                | LOOKER (_, _, dest, ty, _) =>
                     add' (fromType (dest, ty))
 
                 (* If a cell contains an unknown value, i.e., makeref(x),
@@ -956,19 +831,19 @@ structure CFA :> CFA = struct
                  * former two cases has been handled by the above, so we
                  * just need to handle the case of PTRt. *)
 
-                | RECORD (_, _, fields, dest, _) =>
+                | RECORD (_, fields, dest, _) =>
                     add (RecordAny (#1 (fieldOf (fields, x))) --> dest)
-                | PURE   (_, _, _, dest, ty, _) =>
+                | PURE   (_, _, dest, ty, _) =>
                     add' (fromType (dest, ty))
 
                 (* When an unknown value becomes the target of a setter, the
                  * "settee" is escaping. *)
 
-                | SETTER (_, (CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN|CPS.P.SETSPECIAL), args, _) =>
+                | SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN|CPS.P.SETSPECIAL), args, _, _) =>
                     let val (_, rhs) = twoArgs args
                     in  case rhs of CPS.VAR v => add (--/ v) | _ => ()
                     end
-                | SETTER (_, (CPS.P.UNBOXEDUPDATE|CPS.P.UPDATE), args, _) =>
+                | SETTER ((CPS.P.UNBOXEDUPDATE|CPS.P.UPDATE), args, _, _) =>
                     let val (_, _, rhs) = threeArgs args
                     in  case rhs of CPS.VAR v => add (--/ v) | _ => ()
                     end
@@ -989,14 +864,14 @@ structure CFA :> CFA = struct
         | escape (Value _) = ()
       and record (cexp, x) =
             (case cexp
-               of RECORD (_, _, fields, dest, _) =>
+               of RECORD (_, fields, dest, _) =>
                     add (Record (fieldOf (fields, x)) --> dest)
-                | PURE   (label, CPS.P.MAKEREF, values, dest, _, _) =>
+                | PURE   (CPS.P.MAKEREF, values, dest, _, _) =>
                     let val v = oneArg values
-                    in  add (Mutable label --> dest);
-                        add (x >-> label)
+                    in  add (Mutable dest --> dest);
+                        add (x >-> dest)
                     end
-                | SETTER (label, CPS.P.ASSIGN, values, _) =>
+                | SETTER (CPS.P.ASSIGN, values, label, _) =>
                     let val (lhs, rhs) = twoArgs values
                         val lhs = varOf lhs
                     in  if hasMutFlowTo lhs then
@@ -1030,7 +905,7 @@ structure CFA :> CFA = struct
                            * *)
                           forallValuesOf x escape
                     end
-                | PURE   (label, CPS.P.CAST, values, dest, _, _) =>
+                | PURE   (CPS.P.CAST, values, dest, _, _) =>
                     (add (x >-> dest))
                 | _ => (* These are all constructors by which a function can end
                         * up in a data structure *)
@@ -1058,12 +933,7 @@ structure CFA :> CFA = struct
 
   fun analyze (syn, cps) =
     let val ctx = initialize (syn, cps)
-        (* val () = timeit "flow-cfa " (fn () => run ctx) *)
         val () = run ctx
-        (* val () = Context.dumpFlowGraph ctx *)
-        (* val () = if dumping then Context.dump ctx else () *)
-        (* val () = Profiler.report () *)
-        (* val () = Context.dumpClosureDependency ctx *)
     in  Context.result ctx
     end
 end
