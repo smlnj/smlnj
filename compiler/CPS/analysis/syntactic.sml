@@ -7,64 +7,114 @@
  *)
 
 structure SyntacticInfo :> sig
+  structure Group : sig
+    (* a group is represented by the label of the letfun *)
+    type t
+
+    val fromExp : CPS.cexp -> t
+    val wrap : CPS.label -> t
+    val unwrap : t -> CPS.label
+    val toString : t -> string
+    val equal : t * t -> bool
+
+    structure Map : ORD_MAP where type Key.ord_key = t
+    structure Set : ORD_SET where type Key.ord_key = t
+    structure Tbl : MONO_HASH_TABLE where type Key.hash_key = t
+    structure MonoSet : MONO_HASH_SET where type Key.hash_key = t
+  end
+
   type t
   exception SyntacticInfo
 
-  val calculate     : LabelledCPS.function -> t
-  val typeof        : t -> LabelledCPS.lvar -> LabelledCPS.cty
+  val calculate     : CPS.function -> t
+  val typeof        : t -> CPS.lvar -> CPS.cty
   (* defSite x is the enclosing function of x's defintion site *)
-  val defSite       : t -> LabelledCPS.lvar -> LabelledCPS.function
-  val useSites      : t -> LabelledCPS.lvar -> LabelledCPS.FunSet.set
-  val usePoints     : t -> LabelledCPS.lvar -> LabelledCPS.Set.set
-  val knownFun      : t -> LabelledCPS.lvar -> LabelledCPS.function option
-  val isTopLevel    : t -> LabelledCPS.function -> bool
-  val binderOf      : t -> LabelledCPS.function -> LabelledCPS.function option
-  val userBinderOf  : t -> LabelledCPS.function -> LabelledCPS.function option
-  val fv            : t -> LabelledCPS.function -> LambdaVar.Set.set
-  val groupOf       : t -> LabelledCPS.function -> Group.t
-  val groupOfExp    : t -> LabelledCPS.cexp -> Group.t
-  val depthOf       : t -> LabelledCPS.function -> int
+  val defSite       : t -> CPS.lvar -> CPS.function
+  val useSites      : t -> CPS.lvar -> CPS.FunSet.set
+  val usePoints     : t -> CPS.lvar -> CPS.Set.set
+  val knownFun      : t -> CPS.lvar -> CPS.function option
+  val isTopLevel    : t -> CPS.function -> bool
+  val binderOf      : t -> CPS.function -> CPS.function option
+  val userBinderOf  : t -> CPS.function -> CPS.function option
+  val fv            : t -> CPS.function -> LambdaVar.Set.set
+  val groupOf       : t -> CPS.function -> Group.t
+  val groupOfExp    : t -> CPS.cexp -> Group.t
+  val depthOf       : t -> CPS.function -> int
   val groupFV       : t -> Group.t -> LambdaVar.Set.set
   val isContGroup   : t -> Group.t -> bool
-  val groupFun      : t -> Group.t -> LabelledCPS.function vector
-  val groupExp      : t -> Group.t -> LabelledCPS.cexp
-  val enclosing     : t -> LabelledCPS.cexp -> LabelledCPS.function
-  val enclosingUser : t -> LabelledCPS.cexp -> LabelledCPS.function
-  val returnCont    : t -> LabelledCPS.cexp -> LabelledCPS.lvar option
-  val appF          : t -> (LabelledCPS.function -> unit) -> unit
-  val foldF         : t -> (LabelledCPS.function * 'a -> 'a) -> 'a -> 'a
-  val appV          : t -> (LabelledCPS.lvar -> unit) -> unit
-  val foldV         : t -> (LabelledCPS.lvar * 'a -> 'a) -> 'a -> 'a
-  val appApp        : t -> (LabelledCPS.app -> unit) -> unit
-  val foldApp       : t -> (LabelledCPS.app * 'a -> 'a) -> 'a -> 'a
-  val appExp        : t -> (LabelledCPS.cexp -> unit) -> unit
-  val foldExp       : t -> (LabelledCPS.cexp * 'a -> 'a) -> 'a -> 'a
-  val functions     : t -> LabelledCPS.function vector
+  val groupFun      : t -> Group.t -> CPS.function vector
+  val groupExp      : t -> Group.t -> CPS.cexp
+  val enclosing     : t -> CPS.cexp -> CPS.function
+  val enclosingUser : t -> CPS.cexp -> CPS.function
+  val returnCont    : t -> CPS.cexp -> CPS.lvar option
+  val appF          : t -> (CPS.function -> unit) -> unit
+  val foldF         : t -> (CPS.function * 'a -> 'a) -> 'a -> 'a
+  val appV          : t -> (CPS.lvar -> unit) -> unit
+  val foldV         : t -> (CPS.lvar * 'a -> 'a) -> 'a -> 'a
+  val appApp        : t -> ((CPS.label * CPS.value * CPS.value list) -> unit) -> unit
+  val foldApp       : t -> ((CPS.label * CPS.value * CPS.value list) * 'a -> 'a)
+                       -> 'a -> 'a
+  val appExp        : t -> (CPS.cexp -> unit) -> unit
+  val foldExp       : t -> (CPS.cexp * 'a -> 'a) -> 'a -> 'a
+  val functions     : t -> CPS.function vector
   val groups        : t -> Group.t vector
-  val topLevel      : t -> LabelledCPS.function
+  val topLevel      : t -> CPS.function
   val numVars       : t -> int
   val numFuns       : t -> int
   val dump          : t -> unit
 end = struct
-  structure LCPS = LabelledCPS
-  structure LV   = LambdaVar
+  structure Group :> sig
+    (* a group is represented by the label of the letfun *)
+    type t
 
-  type var_info = { ty: LCPS.cty, def: LCPS.function, uses: LCPS.Set.set,
-                    knownfun: LCPS.function option }
-  type fun_info = { binder: LCPS.function, fv: LV.Set.set,
+    val fromExp : CPS.cexp -> t
+    val wrap : CPS.label -> t
+    val unwrap : t -> CPS.label
+    val toString : t -> string
+    val equal : t * t -> bool
+
+    structure Map : ORD_MAP where type Key.ord_key = t
+    structure Set : ORD_SET where type Key.ord_key = t
+    structure Tbl : MONO_HASH_TABLE where type Key.hash_key = t
+    structure MonoSet : MONO_HASH_SET where type Key.hash_key = t
+  end = struct
+    structure LV = LambdaVar
+
+    type t = CPS.label
+
+    fun fromExp (exp as CPS.FIX _) = CPS.labelOf exp
+      | fromExp _ = raise Fail "Group: Not a fix"
+
+    fun wrap x = x
+    fun unwrap x = x
+    val toString = LV.lvarName
+    val equal = LV.same
+
+    structure Map = LV.Map
+    structure Set = LV.Set
+    structure Tbl = LV.Tbl
+    structure MonoSet = HashSetFn(LV.Tbl.Key)
+
+  end
+
+  structure LV = LambdaVar
+
+  type var_info = { ty: CPS.cty, def: CPS.function, uses: CPS.Set.set,
+                    knownfun: CPS.function option }
+  type fun_info = { binder: CPS.function, fv: LV.Set.set,
                     group: Group.t, depth: int }
-  type exp_info = { enclosing: LCPS.function }
-  type grp_info = { functions: LCPS.function vector, fv: LV.Set.set,
-                    exp: LCPS.cexp }
+  type exp_info = { enclosing: CPS.function }
+  type grp_info = { functions: CPS.function vector, fv: LV.Set.set,
+                    exp: CPS.cexp }
 
   datatype t = T of {
-    funTbl: fun_info LCPS.FunTbl.hash_table,
+    funTbl: fun_info CPS.FunTbl.hash_table,
     varTbl: var_info LV.Tbl.hash_table,
-    expTbl: exp_info LCPS.Tbl.hash_table,
+    expTbl: exp_info CPS.Tbl.hash_table,
     grpTbl: grp_info Group.Tbl.hash_table,
-    functions: LabelledCPS.function vector,
+    functions: CPS.function vector,
     groups: Group.t vector,
-    lam0: LCPS.function
+    lam0: CPS.function
   }
 
   fun kindToCty ((CPS.CONT | CPS.KNOWN_CONT), tys) = CPS.CNTt tys
@@ -78,30 +128,30 @@ end = struct
   (* fun addVs (m, vs) = foldr (fn (v, m) => addV (m, v)) m vs *)
 
   exception SyntacticInfo
-  fun calculate (cps: LCPS.function) : t =
+  fun calculate (cps: CPS.function) : t =
     let
-      val funTbl = LCPS.FunTbl.mkTable (32, SyntacticInfo)
+      val funTbl = CPS.FunTbl.mkTable (32, SyntacticInfo)
       val varTbl = LV.Tbl.mkTable (32, SyntacticInfo)
-      val expTbl = LCPS.Tbl.mkTable (32, SyntacticInfo)
+      val expTbl = CPS.Tbl.mkTable (32, SyntacticInfo)
       val grpTbl = Group.Tbl.mkTable (32, SyntacticInfo)
       val grps = ref ([]: Group.t list)
       fun prependGrp group = grps := group :: !grps
 
       fun newVar currF (var, ty) =
         LV.Tbl.insert varTbl
-          (var, { ty=ty, def=currF, uses=LCPS.Set.empty, knownfun=NONE })
+          (var, { ty=ty, def=currF, uses=CPS.Set.empty, knownfun=NONE })
 
       fun newVarF currF (f as (kind, name, _, tys, _)) =
         let val ty = kindToCty (kind, tys)
         in  LV.Tbl.insert varTbl
-              (name, { ty=ty, def=currF, uses=LCPS.Set.empty, knownfun=SOME f })
+              (name, { ty=ty, def=currF, uses=CPS.Set.empty, knownfun=SOME f })
         end
 
       fun useVar exp (CPS.VAR var) =
             let val { ty, def, uses, knownfun } = LV.Tbl.lookup varTbl var
                   handle SyntacticInfo =>
                   (print (LV.lvarName var ^ " missing\n"); raise SyntacticInfo)
-                val uses' = LCPS.Set.add (uses, exp)
+                val uses' = CPS.Set.add (uses, exp)
             in  LV.Tbl.insert varTbl (var,
                  { ty=ty, def=def, uses=uses', knownfun=knownfun })
             end
@@ -141,7 +191,7 @@ end = struct
             (*    String.concatWithMap "," LV.lvarName cnt, "]\n" *)
             (* ] *)
             (*<DEBUG *)
-        in  LCPS.FunTbl.insert funTbl
+        in  CPS.FunTbl.insert funTbl
               (function, { binder=parent, fv=fv, group=Group.wrap label,
                            depth=depth }: fun_info);
             fv
@@ -151,10 +201,11 @@ end = struct
           val newVar' = newVar currF
           val newVarF' = newVarF currF
           fun exp e =
-            (LCPS.Tbl.insert expTbl (e, { enclosing=currF });
+            (CPS.Tbl.insert expTbl (e, { enclosing=currF });
              case e
-               of LCPS.FIX (label, bindings, cexp) =>
-                    let val names = map #2 bindings
+               of CPS.FIX (bindings, cexp) =>
+                    let val label = CPS.labelOf e
+                        val names = map #2 bindings
                         val () = app newVarF' bindings
                         val () = prependGrp (Group.wrap label)
                         val fvs = map (walkF (currF, label, depth)) bindings
@@ -164,47 +215,37 @@ end = struct
                         val fv' = exp cexp
                     in  subtracts (union (fv', fv), names)
                     end
-                | LCPS.APP (_, f, args) =>
+                | CPS.APP (_, f, args) =>
                     (app (useVar e) (f :: args);
                      addVs (LV.Set.empty, f :: args, depth))
                      (* LV.Set.fromList (f :: args)) *)
-                | LCPS.RECORD (_, _, values, v, cexp) =>
-                    let val used = map #2 values
-                        val defd = map #1 values
-                    in  newVar' (v, CPS.PTRt (CPS.RPT (List.length values)));
-                        app (fn v => newVar' (v, CPSUtil.BOGt)) defd;
+                | CPS.RECORD (_, values, v, cexp) =>
+                    let val used = map #1 values
+                    in  newVar' (v, CPS.rPtrTy (List.length values));
                         app (useVar e) used;
                         addVs (subtract (exp cexp, v), used, depth)
                     end
-                | LCPS.SELECT (_, _, arg, x, ty, cexp) =>
+                | CPS.SELECT (_, arg, x, ty, cexp) =>
                     (useVar e arg; newVar' (x, ty);
                      addV (subtract (exp cexp, x), arg, depth))
-                | LCPS.OFFSET _ => raise Fail "offset"
-                | LCPS.SWITCH (_, value, _, branches) =>
+                | CPS.OFFSET _ => raise Fail "offset"
+                | CPS.SWITCH (value, _, branches) =>
                     let val fvs = map exp branches
                         val fv  = foldl union LV.Set.empty fvs
                     in  useVar e value; addV (fv, value, depth)
                     end
-                | LCPS.BRANCH (_, _, args, _, expT, expF) =>
+                | CPS.BRANCH (_, args, _, expT, expF) =>
                     let val fv = union (exp expT, exp expF)
                     in  app (useVar e) args; addVs (fv, args, depth)
                     end
-                | LCPS.SETTER (_, _, args, cexp) =>
+                | CPS.SETTER (_, args, _, cexp) =>
                     (app (useVar e) args; addVs (exp cexp, args, depth))
-                | LCPS.PURE   (label,
-                    (CPS.P.MAKEREF|CPS.P.MKSPECIAL|CPS.P.NEWARRAY0),
-                    values, x, ty, cexp
-                  ) =>
-                    (* HACK: We need an address for the ref cell. *)
-                    (newVar' (label, CPSUtil.BOGt);
-                     app (useVar e) values; newVar' (x, ty);
-                     addVs (subtract (exp cexp, x), values, depth))
-                | (LCPS.LOOKER (_, _, values, x, ty, cexp) |
-                   LCPS.ARITH  (_, _, values, x, ty, cexp) |
-                   LCPS.PURE   (_, _, values, x, ty, cexp)) =>
+                | (CPS.LOOKER (_, values, x, ty, cexp) |
+                   CPS.ARITH  (_, values, x, ty, cexp) |
+                   CPS.PURE   (_, values, x, ty, cexp)) =>
                     (app (useVar e) values; newVar' (x, ty);
                      addVs (subtract (exp cexp, x), values, depth))
-                | LCPS.RCC (_, _, _, _, args, returns, cexp) =>
+                | CPS.RCC (_, _, _, args, returns, cexp) =>
                     (app (useVar e) args; app newVar' returns;
                      addVs (subtracts (exp cexp, map #1 returns), args, depth)))
         in
@@ -219,7 +260,7 @@ end = struct
         varTbl=varTbl,
         expTbl=expTbl,
         grpTbl=grpTbl,
-        functions=Vector.fromList (map #1 (LCPS.FunTbl.listItemsi funTbl)),
+        functions=Vector.fromList (map #1 (CPS.FunTbl.listItemsi funTbl)),
         groups=Vector.fromList (List.rev (!grps)),
         lam0=cps
       }
@@ -233,17 +274,17 @@ end = struct
       handle e => (print (LV.lvarName v ^ " is not a source variable\n"); raise e)
 
   fun enclosing (T { expTbl, ... }) e =
-    #enclosing (LCPS.Tbl.lookup expTbl e)
+    #enclosing (CPS.Tbl.lookup expTbl e)
     handle SyntacticInfo => (print "missing expression\n";
                              raise SyntacticInfo)
 
   fun enclosingUser (T { expTbl, funTbl, ...}) e =
     let fun walkUp (f as ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _)) =
-              let val binder = #binder (LCPS.FunTbl.lookup funTbl f)
+              let val binder = #binder (CPS.FunTbl.lookup funTbl f)
               in  walkUp binder
               end
           | walkUp f = f
-    in  walkUp (#enclosing (LCPS.Tbl.lookup expTbl e))
+    in  walkUp (#enclosing (CPS.Tbl.lookup expTbl e))
     end
 
   fun returnCont t e =
@@ -254,8 +295,8 @@ end = struct
     end
 
   fun enclosingFs (t, usePoints) =
-    LCPS.Set.foldl (fn (p, set) => LCPS.FunSet.add (set, enclosing t p))
-                   LCPS.FunSet.empty
+    CPS.Set.foldl (fn (p, set) => CPS.FunSet.add (set, enclosing t p))
+                   CPS.FunSet.empty
                    usePoints
   fun defSite (T { varTbl, expTbl, lam0, ... }) v =
     if LV.same (#2 lam0, v) then
@@ -264,14 +305,14 @@ end = struct
       #def (LV.Tbl.lookup varTbl v)
   fun useSites (t as (T { varTbl, lam0, ... })) v =
     if LV.same (#2 lam0, v) then
-      LCPS.FunSet.empty
+      CPS.FunSet.empty
     else
       enclosingFs (t, #uses (LV.Tbl.lookup varTbl v))
       handle SyntacticInfo => (print (LV.lvarName v ^ " missing\n");
                                raise SyntacticInfo)
   fun usePoints (t as (T { varTbl, lam0, ... })) v =
     if LV.same (#2 lam0, v) then
-      LCPS.Set.empty
+      CPS.Set.empty
     else
       #uses (LV.Tbl.lookup varTbl v)
       handle SyntacticInfo => (print (LV.lvarName v ^ " missing\n");
@@ -286,41 +327,41 @@ end = struct
       handle SyntacticInfo => (print (LV.lvarName v ^ " missing\n");
                                raise SyntacticInfo)
 
-  fun isTopLevel (T { lam0, ... }) (f: LCPS.function) = LV.same (#2 lam0, #2 f)
+  fun isTopLevel (T { lam0, ... }) (f: CPS.function) = LV.same (#2 lam0, #2 f)
 
   fun binderOf (T { funTbl, lam0, ... }) f =
     if LV.same (#2 lam0, #2 f) then
       NONE
     else
-      SOME (#binder (LCPS.FunTbl.lookup funTbl f))
+      SOME (#binder (CPS.FunTbl.lookup funTbl f))
   fun userBinderOf (T { funTbl, lam0, ... }) f =
     if LV.same (#2 lam0, #2 f) then
       NONE
     else
       let fun walkUp (f as ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _)) =
-                let val binder = #binder (LCPS.FunTbl.lookup funTbl f)
+                let val binder = #binder (CPS.FunTbl.lookup funTbl f)
                 in  walkUp binder
                 end
             | walkUp f = f
-      in  SOME (walkUp (#binder (LCPS.FunTbl.lookup funTbl f)))
+      in  SOME (walkUp (#binder (CPS.FunTbl.lookup funTbl f)))
       end
   fun fv (T { funTbl, lam0, ... }) f =
     if LV.same (#2 lam0, #2 f) then
       LV.Set.empty
     else
-      #fv (LCPS.FunTbl.lookup funTbl f)
+      #fv (CPS.FunTbl.lookup funTbl f)
   fun groupOf (T { funTbl, lam0, ... }) f =
     if LV.same (#2 lam0, #2 f) then
       raise Fail "looking up group of the top level lambda"
     else
-      #group (LCPS.FunTbl.lookup funTbl f)
+      #group (CPS.FunTbl.lookup funTbl f)
   fun depthOf (T { funTbl, lam0, ... }) f =
     if LV.same (#2 lam0, #2 f) then
       0
     else
-      #depth (LCPS.FunTbl.lookup funTbl f)
+      #depth (CPS.FunTbl.lookup funTbl f)
 
-  fun groupOfExp (T _) (LCPS.FIX (label, _, _)) = Group.wrap label
+  fun groupOfExp (T _) (exp as CPS.FIX _) = Group.fromExp exp
     | groupOfExp (T _) _ = raise Fail "groupOfExp: not a fix"
   fun groupFV (T { grpTbl, ... }) g = #fv (Group.Tbl.lookup grpTbl g)
   fun groupFun (T { grpTbl, ... }) g = #functions (Group.Tbl.lookup grpTbl g)
@@ -331,36 +372,36 @@ end = struct
        | _ => false
 
   fun appF (T { funTbl, ... }) f =
-    LCPS.FunTbl.appi (fn (function, _) => f function) funTbl
+    CPS.FunTbl.appi (fn (function, _) => f function) funTbl
   fun appV (T { varTbl, ... }) f = LV.Tbl.appi (fn (v, _) => f v) varTbl
   fun foldF (T { funTbl, ... }) f zero =
-    LCPS.FunTbl.foldi (fn (function, _, acc) => f (function, acc)) zero funTbl
+    CPS.FunTbl.foldi (fn (function, _, acc) => f (function, acc)) zero funTbl
   fun foldV (T { varTbl, ... }) f zero =
     LV.Tbl.foldi (fn (v, _, acc) => f (v, acc)) zero varTbl
   fun foldApp (T { expTbl, ... }) f zero =
-    LCPS.Tbl.foldi
-      (fn (LCPS.APP app, _, acc) => f (app, acc)
+    CPS.Tbl.foldi
+      (fn (CPS.APP app, _, acc) => f (app, acc)
         | (_, _, acc) => acc) zero expTbl
   fun appApp (T { expTbl, ... }) f =
-    LCPS.Tbl.appi
-      (fn (LCPS.APP app, _) => f app
+    CPS.Tbl.appi
+      (fn (CPS.APP app, _) => f app
         | _ => ()) expTbl
   fun foldExp (T { expTbl, ... }) f zero =
-    LCPS.Tbl.foldi (fn (exp, _, acc) => f (exp, acc)) zero expTbl
+    CPS.Tbl.foldi (fn (exp, _, acc) => f (exp, acc)) zero expTbl
   fun appExp (T { expTbl, ... }) f =
-    LCPS.Tbl.appi (fn (exp, _) => f exp) expTbl
+    CPS.Tbl.appi (fn (exp, _) => f exp) expTbl
 
   fun functions (T { functions, ... }) = functions
   fun groups (T { groups, ... }) = groups
   fun numVars (T { varTbl, ... }) = LV.Tbl.numItems varTbl
-  fun numFuns (T { funTbl, ... }) = LCPS.FunTbl.numItems funTbl
+  fun numFuns (T { funTbl, ... }) = CPS.FunTbl.numItems funTbl
   fun topLevel (T { lam0, ... }) = lam0
 
   fun dump (t as (T { funTbl, varTbl, ... })) =
     let val p = print
         fun lst xs = "[" ^ String.concatWith ", " xs ^ "]"
-        val funName = LV.lvarName o (#2: LCPS.function -> LCPS.lvar)
-        fun pF (function: LCPS.function, { binder, fv, group, depth }) =
+        val funName = LV.lvarName o (#2: CPS.function -> CPS.lvar)
+        fun pF (function: CPS.function, { binder, fv, group, depth }) =
           (p (concat ["fun ", funName function,
                       " of group ", Group.toString group,
                       " at depth ", Int.toString depth, ": "]);
@@ -375,10 +416,10 @@ end = struct
                | SOME _ => p ("is known fun"));
            p ("defined in " ^ funName def ^ "; ");
            p ("used in " ^
-              lst (map funName (LCPS.FunSet.listItems (enclosingFs (t, uses)))));
+              lst (map funName (CPS.FunSet.listItems (enclosingFs (t, uses)))));
            p "\n")
     in  p "=========== Syntactic Info =============\n";
-        LCPS.FunTbl.appi pF funTbl;
+        CPS.FunTbl.appi pF funTbl;
         LV.Tbl.appi pV varTbl;
         p "========================================\n"
     end
