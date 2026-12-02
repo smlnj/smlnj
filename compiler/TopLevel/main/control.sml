@@ -160,6 +160,9 @@ structure Control : CONTROL =
 
     structure CG : CGCONTROL = Control_CG
 
+    (* New closure conversion controls *)
+    structure CL : CLCONTROL = CLControl (* CPS/new-clos/clcontrol.{sml,sig} *)
+
     open BasicControl
     (* provides: val printWarnings = ref true *)
 
