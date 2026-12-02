@@ -16,23 +16,23 @@ structure Web :> sig
   datatype pollution = Clean | Boxed | Escaped
 
   type info = {
-    defs: LabelledCPS.function vector,
-    uses: LabelledCPS.lvar vector,
+    defs: CPS.function vector,
+    uses: CPS.lvar vector,
     pollution: pollution,
     kind: kind
   }
 
-  val calculate : FlowCFA.result * SyntacticInfo.t -> ctx
+  val calculate : CFA.result * SyntacticInfo.t -> ctx
 
-  val webOfVar : ctx * LabelledCPS.lvar -> t option
-  val webOfFun : ctx * LabelledCPS.function -> t
-  val callee   : ctx * LabelledCPS.lvar -> LabelledCPS.function list option
+  val webOfVar : ctx * CPS.lvar -> t option
+  val webOfFun : ctx * CPS.function -> t
+  val callee   : ctx * CPS.lvar -> CPS.function list option
   val stduser  : ctx -> t
   val stdcont  : ctx -> t
 
   val id        : t -> id
-  val defs      : t -> LabelledCPS.function vector
-  val uses      : t -> LabelledCPS.lvar vector
+  val defs      : t -> CPS.function vector
+  val uses      : t -> CPS.lvar vector
   val content   : t -> info
   val pollution : t -> pollution
   val isClean   : t -> bool
@@ -53,9 +53,7 @@ structure Web :> sig
   structure Tbl : MONO_HASH_TABLE where type Key.hash_key = t
 end = struct
   structure S = SyntacticInfo
-  structure LCPS = LabelledCPS
   structure LV = LambdaVar
-  structure UF = UnionFind
 
   type id = int
 
@@ -63,17 +61,17 @@ end = struct
   datatype pollution = Clean | Boxed | Escaped
 
   type info = {
-    defs: LCPS.function vector,
-    uses: LCPS.lvar vector,
+    defs: CPS.function vector,
+    uses: CPS.lvar vector,
     pollution: pollution,
     kind: kind
   }
 
   datatype ctx = Ctx of {
     webs: info vector,
-    funMap: id LCPS.FunTbl.hash_table,
+    funMap: id CPS.FunTbl.hash_table,
     varMap: id LV.Tbl.hash_table,
-    calleeMap: LCPS.function list LV.Tbl.hash_table
+    calleeMap: CPS.function list LV.Tbl.hash_table
   }
 
   datatype t = T of {
@@ -96,7 +94,7 @@ end = struct
 
   datatype info'
     = Partial of {
-        defs: LCPS.FunSet.set,
+        defs: CPS.FunSet.set,
         uses: LV.Set.set,
         pollution: pollution,
         kind: kind
@@ -138,7 +136,7 @@ end = struct
     (Partial {defs=defs1, uses=uses1, pollution=pollution1, kind=kind1},
      Partial {defs=defs2, uses=uses2, pollution=pollution2, kind=kind2}) =
        let (* Check: this is disjoint *)
-           val defs = LCPS.FunSet.union (defs1, defs2)
+           val defs = CPS.FunSet.union (defs1, defs2)
            val uses = LV.Set.union (uses1, uses2)
            val pollution = mergePollution (pollution1, pollution2)
            val kind = mergeKind (kind1, kind2)
@@ -148,8 +146,8 @@ end = struct
     | mergeInfo (Standard kind, Partial _) = Standard kind
     | mergeInfo _ = raise Fail "impossible"
 
-  fun calculate ({lookup, flow} : FlowCFA.result, syn) =
-    let val funTbl = LCPS.FunTbl.mkTable (S.numFuns syn, Fail "funmap")
+  fun calculate ({lookup, flow} : CFA.result, syn) =
+    let val funTbl = CPS.FunTbl.mkTable (S.numFuns syn, Fail "funmap")
         val varTbl = LV.Tbl.mkTable (S.numVars syn, Fail "varmap")
         val calleeMap = LV.Tbl.mkTable (S.numVars syn, Fail "calleeMap")
 
@@ -157,46 +155,46 @@ end = struct
           | insertCallee (v, {unknown=false, known}) =
               LV.Tbl.insert calleeMap (v, known)
 
-        val stdfunWeb = UF.make (Standard User)
-        val stdcntWeb = UF.make (Standard Cont)
+        val stdfunWeb = URef.uRef (Standard User)
+        val stdcntWeb = URef.uRef (Standard Cont)
 
         fun addstdF (f, stdweb) =
-          (case UF.get stdweb
+          (case URef.!! stdweb
              of Partial { defs, uses, pollution, kind } =>
-                  let val defs = LCPS.FunSet.add (defs, f)
+                  let val defs = CPS.FunSet.add (defs, f)
                       val web =
                         { defs=defs, uses=uses, pollution=pollution, kind=kind }
-                  in  UF.set (stdweb, Partial web)
+                  in  URef.update (stdweb, Partial web)
                   end
               | _ => raise Fail "impossible")
 
         fun addstdV (v, stdweb) =
-          (case UF.get stdweb
+          (case URef.!! stdweb
              of Partial { defs, uses, pollution, kind } =>
                   let val uses = LV.Set.add (uses, v)
                       val web =
                         { defs=defs, uses=uses, pollution=pollution, kind=kind }
-                  in  UF.set (stdweb, Partial web)
+                  in  URef.update (stdweb, Partial web)
                   end
               | _ => raise Fail "impossible")
 
 
-        fun mkSingleF (f, kind) : info' UF.elem =
-          let val web = { defs=LCPS.FunSet.singleton f, uses=LV.Set.empty,
+        fun mkSingleF (f, kind) : info' URef.uref =
+          let val web = { defs=CPS.FunSet.singleton f, uses=LV.Set.empty,
                           pollution=Clean, kind=kind }
-              val elem = UF.make (Partial web)
+              val elem = URef.uRef (Partial web)
           in  elem
           end
 
-        fun mkSingleV (v, kind): info' UF.elem =
-          let val web = { defs=LCPS.FunSet.empty, uses=LV.Set.singleton v,
+        fun mkSingleV (v, kind): info' URef.uref =
+          let val web = { defs=CPS.FunSet.empty, uses=LV.Set.singleton v,
                           pollution=Clean, kind=kind }
-              val elem = UF.make (Partial web)
+              val elem = URef.uRef (Partial web)
           in  elem
           end
 
-        fun initF (f, {known, escape}: FlowCFA.variables)
-          : info' UF.elem * LCPS.lvar list =
+        fun initF (f, {known, escape}: CFA.variables)
+          : info' URef.uref * CPS.lvar list =
           let val (kind, stdweb) =
                 (case #1 f of CPS.CONT => (Cont, stdcntWeb)
                             | _ => (User, stdfunWeb))
@@ -206,11 +204,11 @@ end = struct
                   stdweb
                 else
                   mkSingleF (f, kind)
-          in  LCPS.FunTbl.insert funTbl (f, web); (web, known)
+          in  CPS.FunTbl.insert funTbl (f, web); (web, known)
           end
 
-        fun initV (v, {known, unknown}: FlowCFA.functions)
-          : info' UF.elem * LCPS.function list =
+        fun initV (v, {known, unknown}: CFA.functions)
+          : info' URef.uref * CPS.function list =
           let val (kind, stdweb) =
                 (case S.typeof syn v
                    of CPS.CNTt _ => (Cont, stdcntWeb)
@@ -223,14 +221,20 @@ end = struct
           in  LV.Tbl.insert varTbl (v, web); (web, known)
           end
 
-        val union = UF.merge mergeInfo
+        fun union (x, y) = (
+          (* URef.unify combines contents even when the cells are equal. *)
+          if URef.equal (x, y)
+            then ()
+            else ignore (URef.unify mergeInfo (x, y));
+          x
+        )
 
         fun hasFunTy v =
           (case S.typeof syn v
              of (CPS.CNTt _ | CPS.FUNt) => true
               | _ => false)
 
-        val defaultW = { known=[], unknown=true } : FlowCFA.functions
+        val defaultW = { known=[], unknown=true } : CFA.functions
 
         fun initialize () =
           let val fs = S.foldF syn (fn (f, acc) => initF (f, flow f) :: acc) []
@@ -247,7 +251,7 @@ end = struct
           in  (fs, vs)
           end
 
-        fun lookupF f = LCPS.FunTbl.lookup funTbl f
+        fun lookupF f = CPS.FunTbl.lookup funTbl f
         fun lookupV v = LV.Tbl.lookup varTbl v
                         handle e => (print (LV.lvarName v ^ "\n"); raise e)
         fun lookupOrInitV v =
@@ -266,7 +270,7 @@ end = struct
           end
 
         fun unionStd cell =
-          (case UF.get cell
+          (case URef.!! cell
              of Sealed _ => raise Fail "unexpected sealed"
               | Partial { kind=User, ... } => ignore (union (cell, stdfunWeb))
               | Partial { kind=Cont, ... } => ignore (union (cell, stdcntWeb))
@@ -303,24 +307,24 @@ end = struct
 
         fun processBox () =
           let (* QUESTION: should isBoxExp be more precise? *)
-              fun isBoxExp (LCPS.RECORD _) = true
-                | isBoxExp (LCPS.SETTER _) = true
-                | isBoxExp (LCPS.PURE _) = true
-                | isBoxExp (LCPS.RCC _) = true
+              fun isBoxExp (CPS.RECORD _) = true
+                | isBoxExp (CPS.SETTER _) = true
+                | isBoxExp (CPS.PURE _) = true
+                | isBoxExp (CPS.RCC _) = true
                 | isBoxExp _ = false
               fun inBox v =
                 let val uses = S.usePoints syn v
-                in  LCPS.Set.exists isBoxExp uses
+                in  CPS.Set.exists isBoxExp uses
                 end
               val dummyBoxWeb = Partial {
-                defs=LCPS.FunSet.empty,
+                defs=CPS.FunSet.empty,
                 uses=LV.Set.empty,
                 pollution=Boxed,
                 kind=User (* though Cont is the BOT elem, CONT can't be boxed *)
               }
               fun check'n'update (v, vcell) =
                 if inBox v then
-                  UF.update mergeInfo (vcell, dummyBoxWeb)
+                  URef.update (vcell, mergeInfo (URef.!! vcell, dummyBoxWeb))
                 else
                   ()
           in  LV.Tbl.appi check'n'update varTbl
@@ -334,21 +338,21 @@ end = struct
           let fun convertWeb { defs, uses, pollution, kind } : info =
                 if LV.Set.numItems uses = 1 andalso isCleanP pollution then
                   (* Ensuring known webs are user webs *)
-                  { defs=Vector.fromList (LCPS.FunSet.listItems defs),
+                  { defs=Vector.fromList (CPS.FunSet.listItems defs),
                     uses=Vector.fromList (LV.Set.listItems uses),
                     pollution=pollution,
                     kind=User }
                 else
-                  { defs=Vector.fromList (LCPS.FunSet.listItems defs),
+                  { defs=Vector.fromList (CPS.FunSet.listItems defs),
                     uses=Vector.fromList (LV.Set.listItems uses),
                     pollution=pollution,
                     kind=kind }
 
               fun collectF (f, cell, (currID, webs, stdfuns, stdcnts)) =
-                (case UF.get cell
+                (case URef.!! cell
                    of Partial info =>
                         let val web = convertWeb info
-                            val () = UF.set (cell, Sealed currID)
+                            val () = URef.update (cell, Sealed currID)
                         in  (currID + 1, web :: webs, stdfuns, stdcnts)
                         end
                     | Standard User => (currID, webs, f :: stdfuns, stdcnts)
@@ -356,35 +360,35 @@ end = struct
                     | _ => (currID, webs, stdfuns, stdcnts))
 
               fun collectV (v, cell, (currID, webs)) =
-                (case UF.get cell
+                (case URef.!! cell
                    of Partial info =>
                         raise Fail
                           "webs without a function and does not escape????"
                     | _ => (currID, webs))
 
               fun removeCell cell =
-                (case UF.get cell
+                (case URef.!! cell
                    of Partial _ => raise Fail "partial remaining"
                     | Standard _ => raise Fail "standard remaining"
                     | Sealed id => id)
 
               val (len, webs, stdfuns, stdcnts) =
-                LCPS.FunTbl.foldi collectF (2, [], [], []) funTbl
+                CPS.FunTbl.foldi collectF (2, [], [], []) funTbl
               (* val (len, webs) = LV.Tbl.foldi collectV (len, webs) varTbl *)
 
               val web0 =
-                (UF.set (stdfunWeb, Sealed 0);
+                (URef.update (stdfunWeb, Sealed 0);
                  { pollution=Escaped, kind=User,
                    defs=Vector.fromList (rev stdfuns), uses= #[] })
 
               val web1 =
-                (UF.set (stdcntWeb, Sealed 1);
+                (URef.update (stdcntWeb, Sealed 1);
                  { pollution=Escaped, kind=Cont,
                    defs=Vector.fromList (rev stdcnts), uses= #[] })
 
               (* val () = if len <> List.length webs then raise Fail "len?" else () *)
           in  (Vector.fromList ([web0, web1] @ List.rev webs),
-               LCPS.FunTbl.map removeCell funTbl,
+               CPS.FunTbl.map removeCell funTbl,
                LV.Tbl.map removeCell varTbl)
           end
 
@@ -402,7 +406,7 @@ end = struct
         | NONE => NONE)
 
   fun webOfFun (Ctx { funMap, webs, ... }, f) =
-    (case LCPS.FunTbl.find funMap f
+    (case CPS.FunTbl.find funMap f
        of SOME id => T { id=id, webs=webs }
         | NONE => raise Fail ("No web info for " ^ LV.lvarName (#2 f)))
 
