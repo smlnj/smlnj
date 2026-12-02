@@ -2005,26 +2005,26 @@ and close(ce,env,sn,csg,csf,ret) =
        let val (hdr,frags,nenv,nret) = makenv(env,fl,sn,csg,csf,ret)
         in FIX(map closefix frags, hdr(close(b,nenv,sn,csg,csf,nret)))
        end
-    | APP(f,args) =>
+    | APP(lab,f,args) =>
        let val obj = (case f of VAR v => whatIs(env,v) | _ => Value U.BOGt)
         in case obj
             of Closure(CR(off,{functions,...})) =>
                 let val (env,h) = fixAccess([f],env)
                     val (nargs,env,nh) = fixArgs(args,env)
                     val (_,label) = List.nth(functions,off)
-                    val call = APP(LABEL label,LABEL label::f::nargs)
+                    val call = APP(lab,LABEL label,LABEL label::f::nargs)
                  in h(nh call)
                 end
              | Function{label,gpfree,fpfree,csdef} =>
                 let val free = map VAR (gpfree@fpfree)
                     val (nargs,env,h) = fixArgs(args@free,env)
-                    val call = APP(LABEL label,nargs)
+                    val call = APP(lab,LABEL label,nargs)
                  in h call
                 end
              | Callee(label,ncsg,ncsf) =>
                 let val nargs = ncsg@ncsf@args
                     val (env,h) = fixAccess(label::nargs,env)
-                    val call = APP(label,label::nargs)
+                    val call = APP(lab,label,label::nargs)
                  in h call
                 end
              | Value t =>
@@ -2032,7 +2032,7 @@ and close(ce,env,sn,csg,csf,ret) =
                     val (nargs,env,nh) = fixArgs(args,env)
                     val l = mkLvar()
                     val call = SELECT(0,f,l,t,
-                                 (APP(VAR l,(VAR l)::f::nargs)))
+                                 (APP(lab,VAR l,(VAR l)::f::nargs)))
                  in h(nh call)
                 end
         end
@@ -2062,10 +2062,10 @@ and close(ce,env,sn,csg,csf,ret) =
            val ne2 = close(e2,env,sn,csg,csf,ret)
         in header(BRANCH(i,args,c,ne1,ne2))
        end
-    | SETTER(i,args,e) =>
+    | SETTER(i,args,lab,e) =>
        let val (env,header) = fixAccess(args,env)
            val ne = close(e,env,sn,csg,csf,ret)
-        in header(SETTER(i,args,ne))
+        in header(SETTER(i,args,lab,ne))
        end
     | LOOKER(i,args,w,t,e) =>
        let val (env,header) = fixAccess(args,env)

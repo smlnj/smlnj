@@ -103,7 +103,7 @@ structure DivCnv : sig
     fun pure (oper, kind, args, res, ty, k) =
 	  C.PURE(P.PURE_ARITH{oper=oper, kind=kind}, args, res, ty, k)
     fun branch (cmp, args, k1, k2) =
-	  C.BRANCH(P.CMP{oper=cmp, kind=P.INT ity}, args, LV.mkLvar(), k1, k2)
+          C.mkBRANCH(P.CMP{oper=cmp, kind=P.INT ity}, args, k1, k2)
     fun untag (x, x', k) =
 	  C.PURE(P.EXTEND{from=tty, to=ity}, [x], x', intTy, k)
     fun tag (x, x', k) =
@@ -135,9 +135,9 @@ structure DivCnv : sig
 		    branch (tst, args,
 		      branch (P.NEQ, [r, zero],
 			pure (P.SUB, P.INT ity, [q, one], q', intTy,
-			  C.APP(C.VAR jk, [C.VAR q'])),
-			C.APP(C.VAR jk, [q])),
-		      C.APP(C.VAR jk, [q])))
+                          C.mkAPP(C.VAR jk, [C.VAR q'])),
+                        C.mkAPP(C.VAR jk, [q])),
+                      C.mkAPP(C.VAR jk, [q])))
 		end
 	  in
 	  (* when one of the arguments is a known constant, we can simplify the
@@ -208,9 +208,9 @@ structure DivCnv : sig
 		    branch (tst, args,
 		      branch (P.NEQ, [r, zero],
 			pure (P.ADD, P.INT ity, [r, y], r', intTy,
-			  C.APP(C.VAR jk, [C.VAR r'])),
-			C.APP(C.VAR jk, [r])),
-		      C.APP(C.VAR jk, [r])))
+                          C.mkAPP(C.VAR jk, [C.VAR r'])),
+                        C.mkAPP(C.VAR jk, [r])),
+                      C.mkAPP(C.VAR jk, [r])))
 		end
 	  in
 	  (* when one of the arguments is a known constant, we can simplify the

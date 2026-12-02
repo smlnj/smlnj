@@ -151,7 +151,7 @@ fun equalUptoAlpha(ce1,ce2) =
                    i=i' andalso same(v,v') andalso samewith(w,w') (e,e')
               | (SWITCH(v,c,el),SWITCH(v',c',el')) =>
                    same(v,v') andalso all2 (samewith(c,c')) (el,el')
-              | (APP(f,vl),APP(f',vl')) =>
+              | (APP(_,f,vl),APP(_,f',vl')) =>
                    same(f,f') andalso all2 same (vl,vl')
               | (FIX(l,e),FIX(l',e')) => (* punt! *) false
               | (BRANCH(i,vl,c,e1,e2),BRANCH(i',vl',c',e1',e2')) =>
@@ -160,7 +160,7 @@ fun equalUptoAlpha(ce1,ce2) =
                    andalso samewith(c,c') (e2,e2')
               | (LOOKER(i,vl,w,_,e),LOOKER(i',vl',w',_,e')) =>
                    i=i' andalso all2 same (vl,vl') andalso samewith(w,w')(e,e')
-              | (SETTER(i,vl,e),SETTER(i',vl',e')) =>
+              | (SETTER(i,vl,_,e),SETTER(i',vl',_,e')) =>
                    i=i' andalso all2 same (vl,vl') andalso sameexp(e,e')
               | (ARITH(i,vl,w,_,e),ARITH(i',vl',w',_,e')) =>
                    i=i' andalso all2 same (vl,vl') andalso samewith(w,w')(e,e')
@@ -306,7 +306,7 @@ fun pass1 cexp = let
                   use v; p1 noInline e)
               | OFFSET (i,v,w,e) => (
                   use v; p1 noInline e)
-              | APP(f, vl) => (
+              | APP(_, f, vl) => (
                   if noInline
                     then call_and_clobber f
                     else call f;
@@ -322,7 +322,7 @@ fun pass1 cexp = let
               | BRANCH(i, vl, c, e1, e2) => (
                 (* check for "if idiom" *)
                   case (e1, e2)
-                   of (APP(VAR f1, [NUM{ival = 1, ...}]), APP(VAR f2, [NUM{ival = 0, ...}])) => (
+                   of (APP(_, VAR f1, [NUM{ival = 1, ...}]), APP(_, VAR f2, [NUM{ival = 0, ...}])) => (
                         case get f1
                          of { info=FNinfo{
                                   body=ref(SOME(BRANCH(
@@ -345,7 +345,7 @@ fun pass1 cexp = let
                     | _ => ()
                   (* end case *);
                   app use vl; enterMISC0 c; p1 noInline e1; p1 noInline e2)
-              | SETTER(i,vl,e) => (
+              | SETTER(i,vl,_,e) => (
                   app use vl; p1 noInline e)
               | LOOKER(i,vl,w,_,e) => (
                   app use vl; enterMISC0 w; p1 noInline e)
@@ -403,14 +403,14 @@ fun newnames(v::vl, w::wl) = (newname(v,w); newnames(vl,wl))
 local val useLess = useLess o ren
       val callLess = callLess o ren
 in
-fun drop_body (APP(f,vl)) = (callLess f; app useLess vl)
+fun drop_body (APP(_,f,vl)) = (callLess f; app useLess vl)
   | drop_body (SELECT(_,v,_,_,e)) = (useLess v; drop_body e)
   | drop_body (OFFSET(_,v,_,e)) = (useLess v; drop_body e)
   | drop_body (RECORD(_,vl,_,e)) = (app (useLess o #1) vl; drop_body e)
   | drop_body (FIX(l,e)) = (app (drop_body o #5) l; drop_body e)
   | drop_body (SWITCH(v,_,el)) = (useLess v; app drop_body el)
   | drop_body (BRANCH(_,vl,_,e1,e2)) = (app useLess vl; drop_body e1; drop_body e2)
-  | drop_body (SETTER(_,vl,e)) = (app useLess vl; drop_body e)
+  | drop_body (SETTER(_,vl,_,e)) = (app useLess vl; drop_body e)
   | drop_body (LOOKER(_,vl,_,_,e)) = (app useLess vl; drop_body e)
   | drop_body (ARITH(_,vl,_,_,e)) = (app useLess vl; drop_body e)
   | drop_body (PURE(_,vl,_,_,e)) = (app useLess vl; drop_body e)
@@ -534,7 +534,7 @@ and g hdlr = let
                         end
                   end
               | OFFSET(i,v,w,e) => OFFSET(i,ren v,w,g' e)
-              | APP(f, vl) => let
+              | APP(lab, f, vl) => let
                   val vl' = map ren vl
                   val f' = ren f
                   fun newvl NONE = vl'
@@ -553,7 +553,7 @@ and g hdlr = let
                         in
                           case info
                            of FNinfo{args,body,liveargs,...} => if c<>1 orelse u<>1
-                                  then APP(f',newvl(!liveargs))
+                                  then APP(lab,f',newvl(!liveargs))
                                   else (
                                     case body
                                      of ref(SOME b) => (
@@ -562,15 +562,15 @@ and g hdlr = let
                                           app useLess vl';
                                           body := NONE;
                                           g' b)
-                                      | _ => APP(f',newvl(!liveargs))
+                                      | _ => APP(lab,f',newvl(!liveargs))
                                     (* end case *))
-                            | _ => APP(f',vl')
+                            | _ => APP(lab,f',vl')
                         end
                   in
                     case f'
                      of VAR fv => trybeta fv
                       | LABEL fv => trybeta fv
-                      | _ => APP(f',vl')
+                      | _ => APP(lab,f',vl')
                     (* end case *)
                   end
               | FIX(l,e) => let
@@ -683,10 +683,10 @@ and g hdlr = let
                       | SOME w' => (click "j"; newname(w,w'); g' e)
                     (* end case *))
                   else LOOKER(P.GETHDLR,[],w,t,g (SOME(VAR w)) e)
-              | SETTER(P.SETHDLR,[v],e as SETTER(P.SETHDLR,_,_)) => (
+              | SETTER(P.SETHDLR,[v],_,e as SETTER(P.SETHDLR,_,_,_)) => (
                   (* the second set overwrites the first one *)
                   click "J"; useLess (ren v); g' e)
-              | SETTER(P.SETHDLR,[v],e) => let
+              | SETTER(P.SETHDLR,[v],lab,e) => let
                   val v' = ren v
                   val e' = g (SOME v') e
                   fun sameVar (VAR x, VAR y) = x = y
@@ -696,15 +696,15 @@ and g hdlr = let
                       then (case hdlr
                          of SOME v'' => if sameVar (v', v'')
                               then (click "k"; useLess v''; e')
-                              else SETTER(P.SETHDLR,[v'],e')
-                          | _ => SETTER(P.SETHDLR,[v'],e')
+                              else SETTER(P.SETHDLR,[v'],lab,e')
+                          | _ => SETTER(P.SETHDLR,[v'],lab,e')
                         (* end case *))
-                      else SETTER(P.SETHDLR,[v'],e')
+                      else SETTER(P.SETHDLR,[v'],lab,e')
                   end
-              | SETTER(i,vl,e) => let
+              | SETTER(i,vl,lab,e) => let
                   val vl' = map ren vl
                   in
-                    SETTER(setter (i, vl'), vl', g' e)
+                    SETTER(setter (i, vl'), vl', lab, g' e)
                   end
               | LOOKER(i,vl,w,t,e) => let
                   val vl' = map ren vl
@@ -749,7 +749,7 @@ and g hdlr = let
                   in
                     case cond
                      of NONE => (case (e1, e2)
-                           of (APP(VAR f, [NUM{ival=1, ...}]), APP(VAR f', [NUM{ival=0, ...}])) =>
+                           of (APP(_, VAR f, [NUM{ival=1, ...}]), APP(_, VAR f', [NUM{ival=0, ...}])) =>
                                 if f=f'
                                   then (case getifidiom(VAR f)
                                      of SOME(body as ref(SOME(c', a, b))) => (

@@ -137,13 +137,13 @@ structure CPSInfo : sig
 		      init k)
 		  | SELECT(_, v, x, ty, k) => (recordTy (x, ty); useVal v; init k)
 		  | OFFSET(_, v, x, k) => (recordTy (x, BOGty); useVal v; init k)
-		  | APP(f, vs) => (useVal f; useArgs vs)
+                  | APP(_, f, vs) => (useVal f; useArgs vs)
 		  | FIX _ => raise Fail "unexpected FIX"
 		  | SWITCH(v, _, ks) => (
 		      needsBasePtr := true;
 		      useVal v; List.app init ks)
 		  | BRANCH(_, vs, _, k1, k2) => (useVals vs; init k1; init k2)
-		  | SETTER(_, vs, k) => (useArgs vs; init k)
+                  | SETTER(_, vs, _, k) => (useArgs vs; init k)
 		  | LOOKER(_, vs, x, ty, k) => (
 		    (* we mark `x` as `BOUND` so that its definition is not moved
 		     * across `SETTERs`.

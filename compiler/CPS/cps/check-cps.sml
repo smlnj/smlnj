@@ -30,7 +30,7 @@ structure CheckCPS : sig
       = Fix of C.function
       | Param
       | Other
-      | Label                           (* SWITCH/BRANCH identitier *)
+      | Label                           (* APP/SETTER/SWITCH/BRANCH label *)
       | Unbound
 
     datatype context = C of {
@@ -210,7 +210,8 @@ structure CheckCPS : sig
                   [v]);
                 checkExp (bind(cxt, x, Other, cty), ce))
             | C.OFFSET(i, v, x, ce) => raise Fail "unexpected OFFSET"
-            | C.APP(f, args) => (
+            | C.APP(lab, f, args) => (
+                ignore (bind (cxt, lab, Label, C.ptrTy));
                 checkArgs (
                   cxt,
                   fn () => app2str (v2s f, args),
@@ -247,12 +248,12 @@ structure CheckCPS : sig
                   checkExp (cxt', ce1);
                   checkExp (cxt', ce2)
                 end
-            | C.SETTER(p, args, ce) => (
+            | C.SETTER(p, args, lab, ce) => (
                 checkArgs (
                   cxt,
                   fn () => concat[app2str (PP.setterToString p, args)],
                   args);
-                checkExp (cxt, ce))
+                checkExp (bind (cxt, lab, Label, C.ptrTy), ce))
             | C.LOOKER(p, args, x, cty, ce) => (
                 checkArgs (
                   cxt,

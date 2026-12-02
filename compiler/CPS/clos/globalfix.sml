@@ -36,8 +36,8 @@ structure GlobalFix : GLOBALFIX =
 		      in (f,SELECT(i,v,w,t,c')) end
 		  | OFFSET(i,v,w,c) => let val (f,c') = gfix c
 		      in (f,OFFSET(i,v,w,c')) end
-		  | SETTER(i,vl,c) => let val (f,c') = gfix c
-		      in (f,SETTER(i,vl,c')) end
+                  | SETTER(i,vl,l,c) => let val (f,c') = gfix c
+                      in (f,SETTER(i,vl,l,c')) end
 		  | LOOKER(i,vl,w,t,c) => let val (f,c') = gfix c
 		      in (f,LOOKER(i,vl,w,t,c')) end
 		  | ARITH(i,vl,w,t,c) => let val (f,c') = gfix c

@@ -48,12 +48,12 @@ val error = ErrorMsg.impossible
  *       in the CPS expression.
  *)
 val rec freevars =
-  fn APP(v,args) => enter(v,clean args)
+  fn APP(_,v,args) => enter(v,clean args)
    | SWITCH(v,c,l) => enter(v,foldmerge (map freevars l))
    | RECORD(_,l,w,ce) => merge(clean (map #1 l), rmv(w, freevars ce))
    | SELECT(_,v,w,_,ce) => enter(v, rmv(w, freevars ce))
    | OFFSET(_,v,w,ce) => enter(v, rmv(w, freevars ce))
-   | SETTER(_,vl,e) => merge(clean vl, freevars e)
+   | SETTER(_,vl,_,e) => merge(clean vl, freevars e)
    | (LOOKER(_,vl,w,_,e) |
       ARITH(_,vl,w,_,e) |
       PURE(_,vl,w,_,e) |
@@ -77,12 +77,12 @@ let (* Doesn't apply "add" to the rebound variables of a branch *)
 			    in add(w,g); g
 			   end
     val rec freevars =
-	 fn APP(v,args) => enter(v,clean args)
+         fn APP(_,v,args) => enter(v,clean args)
 	  | SWITCH(v,c,l) => enter(v,foldmerge (map freevars l))
 	  | RECORD(_,l,w,ce) => merge(clean (map #1 l),setvars(w,freevars ce))
 	  | SELECT(_,v,w,_,ce) => enter(v, setvars(w, freevars ce))
 	  | OFFSET(_,v,w,ce) => enter(v, setvars(w, freevars ce))
-	  | SETTER(_,vl,e) => merge(clean vl, freevars e)
+          | SETTER(_,vl,_,e) => merge(clean vl, freevars e)
 	  | (LOOKER(_,vl,w,_,e) |
 	     ARITH(_,vl,w,_,e) |
 	     PURE(_,vl,w,_,e) |
@@ -106,11 +106,11 @@ fun cexp_freevars lookup cexp =
 	fn RECORD(_,vl,w,_) => merge(clean(map #1 vl), lookup w)
 	 | SELECT(_,v,w,_,_) => enter(v, lookup w)
 	 | OFFSET(_,v,w,_) => enter(v, lookup w)
-	 | APP(f,vl) =>  clean (f::vl)
+         | APP(_,f,vl) => clean (f::vl)
 	 | FIX _ => error "FIX in Freemap.cexp_freevars"
 	 | SWITCH(v,c,cl) =>
 	       enter(v, foldmerge (map f cl))
-         | SETTER(_,vl,e) => merge(clean vl, f e)
+         | SETTER(_,vl,_,e) => merge(clean vl, f e)
 	 | LOOKER(_,vl,w,_,e) => merge(clean vl, lookup w)
 	 | ARITH(_,vl,w,_,e) => merge(clean vl, lookup w)
 	 | PURE(_,vl,w,_,e) => merge(clean vl, lookup w)
@@ -153,7 +153,7 @@ let exception Freemap
 		        functions;
 		    remove(functions,foldmerge(freeb::freel))
 		end
-	  | APP(v,args) => (app escapesM args;
+          | APP(_,v,args) => (app escapesM args;
 			    enter(v, clean args))
 	  | SWITCH(v,c,l) => foldmerge (clean[v]::(map freevars l))
 	  | RECORD(_,l,w,ce) => (app (escapesM o #1) l;
@@ -166,7 +166,7 @@ let exception Freemap
 				merge(clean vl, rmv(w,freevars ce)))
 	  | PURE(_,vl,w,_,ce) => (app escapesM vl;
 			       merge(clean vl, rmv(w,freevars ce)))
-	  | SETTER(_,vl,ce) => (app escapesM vl; merge(clean vl, freevars ce))
+          | SETTER(_,vl,_,ce) => (app escapesM vl; merge(clean vl, freevars ce))
 	  | RCC(_,vl,w,_,ce) => (app escapesM vl;
 				 merge (clean vl, rmv(w, freevars ce)))
 	  | BRANCH(_,vl,c,e1,e2) =>

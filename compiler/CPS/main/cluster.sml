@@ -123,7 +123,7 @@ val print : cluster list -> cluster list
           fun build [] = ()
             | build ((_,f,_,_,body)::rest) = let
 		val fId = lookup f
-		fun calls (CPS.APP(CPS.LABEL l,_), wl) = let
+                fun calls (CPS.APP(_,CPS.LABEL l,_), wl) = let
                       val lId = lookup l
                       in
                         union(fId, lId);
@@ -139,7 +139,7 @@ val print : cluster list -> cluster list
 		  | calls (CPS.OFFSET(_,_,_,e), wl) = calls (e, wl)
 		  | calls (CPS.SWITCH(_,_,es), wl) = List.foldl calls wl es
 		  | calls (CPS.BRANCH(_,_,_,e1,e2), wl) = calls (e2, calls (e1, wl))
-		  | calls (CPS.SETTER(_,_,e), wl) = calls (e, wl)
+                  | calls (CPS.SETTER(_,_,_,e), wl) = calls (e, wl)
 		  | calls (CPS.LOOKER(_,_,_,_,e), wl) = calls (e, wl)
 		  | calls (CPS.ARITH(_,_,_,_,e), wl) = calls (e, wl)
 		  | calls (CPS.PURE(_,_,_,_,e), wl) = calls (e, wl)

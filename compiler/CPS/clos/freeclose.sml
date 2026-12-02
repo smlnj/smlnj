@@ -182,7 +182,7 @@ structure FreeClose : FREECLOSE = struct
 		     | (_,[]) => FIX(fl1,body')
 		     | _ => FIX(fl2,FIX(fl1,body'))
 	       end
-	    | APP(v,args) => (app escapesM args; ce)
+            | APP(_,v,args) => (app escapesM args; ce)
 	    | SWITCH(v,c,l) => SWITCH(v,c,map proc l)
 	    | RECORD(rk,l,w,ce) =>
 	       (app (escapesM o #1) l; RECORD(rk,l,w,proc ce))
@@ -194,8 +194,8 @@ structure FreeClose : FREECLOSE = struct
 	       (app escapesM vl; ARITH(p,vl,w,t,proc ce))
 	    | PURE(p,vl,w,t,ce) =>
 	       (app escapesM vl; PURE(p,vl,w,t,proc ce))
-	    | SETTER(p,vl,ce) =>
-	       (app escapesM vl; SETTER(p,vl,proc ce))
+            | SETTER(p,vl,l,ce) =>
+               (app escapesM vl; SETTER(p,vl,l,proc ce))
 	    | RCC(k, l, p, vl, wtl, ce) =>
 		(app escapesM vl; RCC(k, l, p, vl, wtl, proc ce))
 	    | BRANCH(p,vl,c,e1,e2) =>
@@ -224,17 +224,17 @@ structure FreeClose : FREECLOSE = struct
 	end
 	fun collect (SWITCH (_, _, el)) =
 	    foldl (fn (x, a) => comb (collect x, a)) (LVS.empty, []) el
-	  | collect (SETTER (P.SETHDLR, vl, e)) = combe (collect e, vl2sKUC vl)
+          | collect (SETTER (P.SETHDLR, vl, _, e)) = combe (collect e, vl2sKUC vl)
 	  | collect (RECORD (_, _, _, e) |
 		     SELECT (_, _, _, _, e) |
 		     OFFSET (_, _, _, e) |
-		     SETTER (_, _, e) |
+                     SETTER (_, _, _, e) |
 		     LOOKER (_, _, _, _, e) |
 		     ARITH (_, _, _, _, e) |
 		     PURE (_, _, _, _, e) |
 		     RCC (_, _, _, _, _, e)) = collect e
 	  | collect (BRANCH (_, _, _, x, y)) = comb (collect x, collect y)
-	  | collect (APP (u, ul)) = (vl2sKUC (u :: ul), [])
+          | collect (APP (_, u, ul)) = (vl2sKUC (u :: ul), [])
 	  | collect (FIX (fl, b)) = combf (collect b, fl)
 	fun dofun ((_, f, _, _, body), (m, all)) = let
 	    val (es, fl) = collect body
@@ -526,7 +526,7 @@ structure FreeClose : FREECLOSE = struct
 		       end)
 	    in (header(body'),free,nwl,gsz,fsz)
 	   end
-	| APP(v,args) =>
+        | APP(_,v,args) =>
 	   let val free = clean(v::args)
 	       val fns = filter KUC free
 	       val wl = if (exists (fn x => samescc(x,n)) fns) then SOME free
@@ -604,21 +604,21 @@ structure FreeClose : FREECLOSE = struct
 	       val wl' = overL(new,rmvL(w,wl))
 	    in (PURE(p,vl,w,t,ce'),free',wl',gsz,fsz)
 	   end
-	| SETTER(p as P.SETHDLR,vl,ce) =>
+        | SETTER(p as P.SETHDLR,vl,l,ce) =>
 	   let val (ce',free,wl,gsz,fsz) = freevars(n,sn,ce)
 	       val new = clean vl
 	       val free' = addV(new,sn,free)
 	       val fns = filter KUC new
 	       val wl' = if (exists(fn x => samescc(x,n)) fns)
 			 then mergeL(SOME new,wl) else overL(new,wl)
-	    in (SETTER(p,vl,ce'),free',wl',gsz,fsz)
+            in (SETTER(p,vl,l,ce'),free',wl',gsz,fsz)
 	   end
-	| SETTER(p,vl,ce) =>
+        | SETTER(p,vl,l,ce) =>
 	   let val (ce',free,wl,gsz,fsz) = freevars(n,sn,ce)
 	       val new = clean vl
 	       val free' = addV(new,sn,free)
 	       val wl' = overL(new,wl)
-	    in (SETTER(p,vl,ce'),free',wl',gsz,fsz)
+            in (SETTER(p,vl,l,ce'),free',wl',gsz,fsz)
 	   end
 	| RCC(k,l,p,vl,wtl,ce) =>
 	  let val (ce',free,wl,gsz,fsz) = freevars(n,sn,ce)
