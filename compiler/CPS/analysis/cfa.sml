@@ -1,4 +1,4 @@
-(* flow-cfa.sml
+(* cfa.sml
  *
  * COPYRIGHT (c) 2026 The Fellowship of SML/NJ (http://www.smlnj.org)
  * All rights reserved.
@@ -16,7 +16,7 @@ signature CFA = sig
   val analyze : SyntacticInfo.t * LabelledCPS.function -> result
 end
 
-structure FlowCFA :> CFA = struct
+structure CFA :> CFA = struct
 
   structure LCPS = LabelledCPS
   structure Syn  = SyntacticInfo
