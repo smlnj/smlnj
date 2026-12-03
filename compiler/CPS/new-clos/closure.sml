@@ -35,13 +35,10 @@ end = struct
 
   (* The main procedure *)
   fun closeCPS (cps: CPS.function): CPS.function =
-    let (* Calculate a restricted version of escaping functions for backward
-         * compatibility.
-         * TODO: consider removing this *)
-        val (cps, _, _, ekfuns) = FreeClose.freemapClose cps
-        val ekfuns    = fn (f: CPS.function) => ekfuns (#2 f)
+    let (* Fix the funkind of each function *)
+        val cps = FreeAnalysis.classify cps
 
-        (* Calculate syntactic information for the IR *)
+        (* Cache syntactic properties used through this phase *)
         val syntactic = SyntacticInfo.calculate cps
 
         (* Run 0-CFA *)
@@ -54,7 +51,8 @@ end = struct
         (* Derive control-flow graphs from the flow analysis *)
         val clusters = ControlFlow.cluster (syntactic, web)
         val graphs = ControlFlow.convert (clusters, syntactic, web)
-        val (snum', nfreevars') = FreeAnalysis.analyze (syntactic, graphs)
+        val (snum', nfreevars', ekfuns) =
+          FreeAnalysis.analyze (syntactic, graphs)
         val nfreevars' = (fn f =>
           let val {fv, lv, sz, fs, fr} = nfreevars' f
           in  {fv=fv, lv=Option.map LambdaVar.Set.toList lv, sz=sz, fs=fs, fr=fr}
