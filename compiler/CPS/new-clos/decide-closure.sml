@@ -10,7 +10,6 @@ local
 
 (* synonyms *)
 structure LV   = LambdaVar
-structure LCPS = LabelledCPS
 structure LM   = LV.Map
 structure LS   = LV.Set
 structure D    = ClosureDecision
@@ -33,7 +32,7 @@ type vnum = CPS.lvar * ltset
 type ltmap = ltset LM.map
 (* free variable info *)
 type fvinfo = {
-  fv: ltmap, lv : CPS.lvar list option, sz : int * int, fs: LCPS.function list,
+  fv: ltmap, lv : CPS.lvar list option, sz : int * int, fs: CPS.function list,
   fr: bool
 }
 
@@ -102,7 +101,7 @@ fun partitionV pred ltmap =
 fun removeV (vl, ltmap) = LM.filteri (fn (v, _) => not (LS.member (vl, v))) ltmap
 val _ = removeV : LS.set * ltmap -> ltmap
 
-fun partBindings (fl: LCPS.function list) =
+fun partBindings (fl: CPS.function list) =
   let fun h((fe as (CPS.ESCAPE,_,_,_,_))::r,el,kl,rl,cl,jl) =
                                               h(r,fe::el,kl,rl,cl,jl)
         | h((fe as (CPS.KNOWN,_,_,_,_))::r,el,kl,rl,cl,jl) =
@@ -271,7 +270,7 @@ fun freeAnalysis (
   let fun getSlots v =
         (case (S.knownFun syn v, S.typeof syn v)
            of (SOME f, _) =>
-                let val D.Closure {code, env} = LCPS.FunMap.lookup (repr, f)
+                let val D.Closure {code, env} = CPS.FunMap.lookup (repr, f)
                 in  case env
                       of D.Boxed e => [D.EnvID e]
                        | D.FlatAny _ => raise Fail "not used"
@@ -330,10 +329,10 @@ fun nl () = (say "\n"; ())
 val _ = nl
   : unit -> unit
 
-val sayF = sayV o (#2: LCPS.function -> CPS.lvar)
-  : LCPS.function -> unit
+val sayF = sayV o (#2: CPS.function -> CPS.lvar)
+  : CPS.function -> unit
 val sayFs = saylist sayF
-  : LCPS.function list -> unit
+  : CPS.function list -> unit
 val sayVSet = sayVs o LS.toList
   : LS.set -> unit
 val sayFVMap = nl o LM.appi (fn (v, u) => (say " "; sayFV (v, u)))
@@ -896,7 +895,7 @@ fun insertEnv (heap: D.heap, env: D.EnvID.t, content: D.slot list): D.heap =
         case part (content, [], [], [], [], [])
           of (gp, [], [], envs, exps) => D.Record (gp @ exps @ envs, false)
            | ([], vars, [], [], []) => D.RawBlock (vars, CPS.RK_RAWBLOCK)
-           | ([], [], vars, [], []) => D.RawBlock (vars, CPS.RK_RAW64BLOCK)
+           | ([], [], vars, [], []) => D.RawBlock (vars, CPS.RK_RAWBLOCK)
            | _ => raise Fail "mixed record"
 
   in  EM.insert (heap, env, object)
@@ -1034,10 +1033,10 @@ fun buildLayer (topFV: ltmap', groups: (D.EnvID.t * SS.set) list)
 fun closureBoxed (
   alloc: D.EnvID.t list,
   heap: D.heap,
-  functions: (LCPS.function * WC.t) list,
+  functions: (CPS.function * WC.t) list,
   content: ltmap',
   closures: (D.EnvID.t * SS.set) list
-) : D.slot option * (LCPS.function * D.closure) list * D.EnvID.t list * D.heap =
+) : D.slot option * (CPS.function * D.closure) list * D.EnvID.t list * D.heap =
   let val name = D.EnvID.new () (* reserve a name for this closure; in keeping
                                  * with old closure *)
       val (topFV, groups) = partLayer (content, closures)
@@ -1117,12 +1116,12 @@ fun closureBoxed (
 in (* local *)
 
 functor DecideClosureFn(MachSpec: MACH_SPEC) :> sig
-  val decide : LabelledCPS.function
+  val decide : CPS.function
              * S.t
              * Web.ctx
-             * (LCPS.function -> snum)   (* stage number *)
-             * (LCPS.function -> fvinfo) (* free variable *)
-             * (LCPS.function -> bool)   (* is known function? *)
+             * (CPS.function -> snum)   (* stage number *)
+             * (CPS.function -> fvinfo) (* free variable *)
+             * (CPS.function -> bool)   (* is known function? *)
              * (Web.t -> WebConvention.t)
              -> ClosureDecision.t
 end = struct
@@ -1139,16 +1138,16 @@ end = struct
     dec as D.T { repr, allo, heap },
     syn       : S.t,
     web       : Web.ctx,
-    group     : Group.t,
-    bindings  : LCPS.function list,     (* functions in the same FIX *)
+    group     : S.Group.t,
+    bindings  : CPS.function list,     (* functions in the same FIX *)
     parentSN  : snum,                   (* stage number of enclosing function *)
     parentCSg : D.slot list,            (* general-purpose callee saves *)
     parentCSf : D.slot list,            (* floating-point callee saves *)
     returnCNT : CPS.lvar option,        (* return continuation of enclosing *)
     closures  : D.closure list,         (* closures that are in scope *)
-    stageNum  : LCPS.function -> snum,  (* get stage number of a function *)
-    freevars  : LCPS.function -> fvinfo,(* get free vars of a functino *)
-    isKnownF  : LCPS.function -> bool,  (* if a function is KNOWN (but not
+    stageNum  : CPS.function -> snum,  (* get stage number of a function *)
+    freevars  : CPS.function -> fvinfo,(* get free vars of a functino *)
+    isKnownF  : CPS.function -> bool,  (* if a function is KNOWN (but not
                                            KNOWN_TAIL or KNOWN_REC) *)
     webconv   : Web.t -> WebConvention.t (* spreading decision *)
   ) : D.closure list * D.t =
@@ -1177,7 +1176,7 @@ end = struct
                      | _ => WC.stdfun)
              | SOME w => webconv w
 
-        fun webconvF (f: LCPS.function): WC.t = webconv (Web.webOfFun (web, f))
+        fun webconvF (f: CPS.function): WC.t = webconv (Web.webOfFun (web, f))
 
         (* partition bindings into different kinds *)
         val {escapeB, knownB, recB, contB, jumpB} = partBindings bindings
@@ -1209,7 +1208,7 @@ end = struct
             end
           ) knownB
         val _ = knownB : {
-          f: LCPS.function,     (* this function *)
+          f: CPS.function,     (* this function *)
           knownFV: ltmap,       (* FV that is a known function in this FIX *)
           otherFV: ltmap,       (* other FV *)
           loopFV: LS.set option,(* FV used in a loop path *)
@@ -1217,7 +1216,7 @@ end = struct
                                  * loopFV is a subset of knownFV union otherFV.
                                  *)
           frameSz: int * int,
-          innerFs: LCPS.function list
+          innerFs: CPS.function list
         } list
 
         (* The reference implementation has an additional step that calculates
@@ -1407,7 +1406,7 @@ end = struct
               end
           ) ([], false) knownB (* end foldl *)
         val _ = knownB : {
-          f: LCPS.function,
+          f: CPS.function,
           gpfree: SS.set,   (* general-purpose FV that should be spreaded *)
           gpspill: ltmap',  (* general-purpose FV that should be spilled *)
           fpfree: SS.set,
@@ -1929,13 +1928,13 @@ end = struct
           ) closures))
 
         val repr = foldl (fn ((f, clo), repr) =>
-          LCPS.FunMap.insert (repr, f, clo)
+          CPS.FunMap.insert (repr, f, clo)
         ) repr closures
-        val allo = Group.Map.insert (allo, group, rev allocate)
+        val allo = S.Group.Map.insert (allo, group, rev allocate)
     in  (map #2 closures, D.T { repr=repr, allo=allo, heap=heap })
     end
 
-  fun decide (cps: LCPS.function, syn, web, snum, nfreevars, ekfuns, webconv) =
+  fun decide (cps: CPS.function, syn, web, snum, nfreevars, ekfuns, webconv) =
     let (* check this *)
         fun ensureCS (gpbase, fpbase) = (gpbase, fpbase)
           (* let fun ensureSz (n, []) = List.tabulate (n, fn _ => D.Null) *)
@@ -1945,7 +1944,7 @@ end = struct
           (* end *)
         (* fun ensureCS (gpbase, fpbase) = (gpbase, fpbase) *)
         fun fetchContCS (D.T { repr, ...}, f) =
-          case LCPS.FunMap.lookup (repr, f)
+          case CPS.FunMap.lookup (repr, f)
             of D.Closure { env=D.Flat slots, ... } =>
                  ensureCS (List.partition isMLSlot slots)
              | _ => raise Fail "fetchCS on non-continuation"
@@ -1976,25 +1975,25 @@ end = struct
                   val (bodyCSg, bodyCSf) = fetchCS (dec, f)
                   val returnCNT = fetchReturn f
                   val D.T {repr, ...} = dec
-                  val closure = LCPS.FunMap.lookup (repr, f)
+                  val closure = CPS.FunMap.lookup (repr, f)
               in  walkE (dec, body, bodySN, bodyCSg, bodyCSf, returnCNT, [closure])
               end
         and walkE (dec, body, bodySN, bodyCSg, bodyCSf, returnCNT, closures) =
-          let fun go cls (LCPS.SELECT (label, idx, arg, x, ty, exp), dec) =
+          let fun go cls (CPS.SELECT (idx, arg, x, ty, exp), dec) =
                     go cls (exp, dec)
-                | go cls (LCPS.RECORD (label, rk, fields, x, exp), dec) =
+                | go cls (CPS.RECORD (rk, fields, x, exp), dec) =
                     go cls (exp, dec)
-                | go cls (LCPS.OFFSET _, dec) = raise Fail "offset"
-                | go cls (LCPS.APP _, dec) = dec
-                | go cls (LCPS.FIX (label, functions, exp), dec) =
+                | go cls (CPS.OFFSET _, dec) = raise Fail "offset"
+                | go cls (CPS.APP _, dec) = dec
+                | go cls (fix as CPS.FIX (functions, exp), dec) =
                     let val (cls', dec) = makeEnv (
-                          dec, syn, web, Group.wrap label, functions, bodySN,
+                          dec, syn, web, S.Group.fromExp fix, functions, bodySN,
                           bodyCSg, bodyCSf, returnCNT, cls, snum,
                           nfreevars, ekfuns, webconv
                         )
                         val _ = LOG(fn() => (
                           say "makeEnv finishes:\n";
-                          D.dumpOne (dec, syn, Group.wrap label);
+                          D.dumpOne (dec, syn, S.Group.fromExp fix);
                           say "Current closures:\n";
                           app (fn clo => (say (D.closureToS clo); say "\n"))
                             (cls' @ cls)
@@ -2002,26 +2001,26 @@ end = struct
                         val dec = foldl walkF dec functions
                     in  go (cls' @ cls) (exp, dec)
                     end
-                | go cls (LCPS.SWITCH (_, _, _, branches), dec) =
+                | go cls (CPS.SWITCH (_, _, branches), dec) =
                     foldl (go cls) dec branches
-                | go cls (LCPS.BRANCH (_, _, _, _, e1, e2), dec) =
+                | go cls (CPS.BRANCH (_, _, _, e1, e2), dec) =
                     let val dec = go cls (e1, dec)
                     in  go cls (e2, dec)
                     end
-                | go cls (LCPS.SETTER (_, _, _, exp), dec) =
+                | go cls (CPS.SETTER (_, _, _, exp), dec) =
                     go cls (exp, dec)
-                | go cls (LCPS.LOOKER (_, _, _, _, _, exp), dec) =
+                | go cls (CPS.LOOKER (_, _, _, _, exp), dec) =
                     go cls (exp, dec)
-                | go cls (LCPS.ARITH (_, _, _, _, _, exp), dec) =
+                | go cls (CPS.ARITH (_, _, _, _, exp), dec) =
                     go cls (exp, dec)
-                | go cls (LCPS.PURE (_, _, _, _, _, exp), dec) =
+                | go cls (CPS.PURE (_, _, _, _, exp), dec) =
                     go cls (exp, dec)
-                | go cls (LCPS.RCC (_, _, _, _, _, _, exp), dec) =
+                | go cls (CPS.RCC (_, _, _, _, _, exp), dec) =
                     go cls (exp, dec)
           in  go closures (body, dec)
           end
         val initial =
-          D.T { repr=LCPS.FunMap.empty, allo=Group.Map.empty, heap=D.EnvID.Map.empty }
+          D.T { repr=CPS.FunMap.empty, allo=S.Group.Map.empty, heap=D.EnvID.Map.empty }
         val bodySN = snum cps
         val (bodyCSg, bodyCSf) = fetchCS (initial, cps)
         val returnCNT = fetchReturn cps

@@ -9,17 +9,15 @@
 local
 
 (* shorthands *)
-structure LCPS = LabelledCPS
 structure LV   = LambdaVar
 structure S    = SyntacticInfo
 structure W    = Web
 structure WC   = WebConvention
-structure UF   = UnionFind
 structure CGoptions = Control.CG
 
 (* synonyms *)
 type prob = real
-type label = LCPS.label
+type label = CPS.label
 
 fun probToString (prob: prob): string =
   concat [Real.fmt (StringCvt.FIX (SOME 1)) (prob * 100.0), "%"]
@@ -29,8 +27,8 @@ fun notP (p: prob): prob = 1.0 - p
 fun LOG f = if !CGoptions.comment then (f (); ()) else ()
 
 datatype cluster = Cluster of {
-  entries: (LCPS.function * LCPS.function list) list,
-  internals: (LCPS.function * LCPS.function list) list
+  entries: (CPS.function * CPS.function list) list,
+  internals: (CPS.function * CPS.function list) list
 }
 
 fun findCNT (syn, f, args) =
@@ -74,31 +72,34 @@ structure Cluster :> sig
 end = struct
 
   fun cluster (syn, web) =
-    let val funtbl : LCPS.function list UF.elem LCPS.FunTbl.hash_table =
-          LCPS.FunTbl.mkTable (S.numFuns syn, Fail "cont")
-        val calleetbl: LCPS.function list LCPS.FunTbl.hash_table =
-          LCPS.FunTbl.mkTable (S.numFuns syn, Fail "cont")
-        val union = ignore o UF.merge (op@)
+    let val funtbl : CPS.function list URef.uref CPS.FunTbl.hash_table =
+          CPS.FunTbl.mkTable (S.numFuns syn, Fail "cont")
+        val calleetbl: CPS.function list CPS.FunTbl.hash_table =
+          CPS.FunTbl.mkTable (S.numFuns syn, Fail "cont")
+        fun union (x, y) =
+          if URef.equal (x, y)
+            then ()
+            else ignore (URef.unify (op@) (x, y))
         val topF = S.topLevel syn
         fun forallF f = (f topF; S.appF syn f)
         val () = forallF (fn f =>
           case #1 f
             of (CPS.CONT | CPS.KNOWN_CONT) => ()
-             | _ => LCPS.FunTbl.insert funtbl (f, UF.make [f])
+             | _ => CPS.FunTbl.insert funtbl (f, URef.uRef [f])
         )
         fun lookup f =
-          case LCPS.FunTbl.find funtbl f
+          case CPS.FunTbl.find funtbl f
             of SOME x => x
              | NONE => raise Fail ("cont? " ^ LV.lvarName (#2 f))
         fun scan ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _) = ()
           | scan (f as (_, _, _, _, body)) =
           let val fcell = lookup f
               fun conts (f as (_, _, _, _, body), (visited, rest)) =
-                    if LCPS.FunSet.member (visited, f) then
+                    if CPS.FunSet.member (visited, f) then
                       (visited, rest)
                     else
-                      calls (body, (LCPS.FunSet.add (visited, f), rest))
-              and calls (exp as LCPS.APP (label, CPS.VAR g, args), (visited, rest)) =
+                      calls (body, (CPS.FunSet.add (visited, f), rest))
+              and calls (exp as CPS.APP (label, CPS.VAR g, args), (visited, rest)) =
                    let val (visited, rest) =
                          case (S.typeof syn g, W.callee (web, g))
                            of (CPS.CNTt _, _) =>
@@ -118,21 +119,21 @@ end = struct
                                of SOME cont => conts (cont, (visited, rest))
                                 | NONE => (* tail call *) (visited, rest)
                    end
-                | calls (LCPS.APP _, (visited, rest)) = (visited, rest)
-                | calls ((LCPS.RECORD (_, _, _, _, e)
-                         |LCPS.SELECT (_, _, _, _, _, e)
-                         |LCPS.OFFSET (_, _, _, _, e)
-                         |LCPS.SETTER (_, _, _, e)
-                         |LCPS.LOOKER (_, _, _, _, _, e)
-                         |LCPS.ARITH  (_, _, _, _, _, e)
-                         |LCPS.PURE   (_, _, _, _, _, e)
-                         |LCPS.RCC    (_, _, _, _, _, _, e)), (visited, rest)) =
+                | calls (CPS.APP _, (visited, rest)) = (visited, rest)
+                | calls ((CPS.RECORD (_, _, _, e)
+                         |CPS.SELECT (_, _, _, _, e)
+                         |CPS.OFFSET (_, _, _, e)
+                         |CPS.SETTER (_, _, _, e)
+                         |CPS.LOOKER (_, _, _, _, e)
+                         |CPS.ARITH  (_, _, _, _, e)
+                         |CPS.PURE   (_, _, _, _, e)
+                         |CPS.RCC    (_, _, _, _, _, e)), (visited, rest)) =
                     calls (e, (visited, rest))
-                | calls (LCPS.BRANCH (_, _, _, _, e1, e2), (visited, rest)) =
+                | calls (CPS.BRANCH (_, _, _, e1, e2), (visited, rest)) =
                     calls (e2, calls (e1, (visited, rest)))
-                | calls (LCPS.SWITCH (_, _, _, es), (visited, rest)) =
+                | calls (CPS.SWITCH (_, _, es), (visited, rest)) =
                     foldr calls (visited, rest) es
-                | calls (LCPS.FIX (_, _, e), (visited, rest)) =
+                | calls (CPS.FIX (_, e), (visited, rest)) =
                     let fun scanK (
                               ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, e),
                               rest
@@ -142,8 +143,8 @@ end = struct
                     (* in  foldr scanK (calls (e, rest)) gs *)
                     in  calls (e, (visited, rest))
                     end
-              val (_, callees) = calls (body, (LCPS.FunSet.empty, []))
-          in  LCPS.FunTbl.insert calleetbl (f, callees)
+              val (_, callees) = calls (body, (CPS.FunSet.empty, []))
+          in  CPS.FunTbl.insert calleetbl (f, callees)
           end
         val () = forallF scan
 
@@ -159,23 +160,23 @@ end = struct
         fun convert functions =
           let val (top, entries, internals) =
                 partFunctions (functions, [], [], [])
-              fun addCL f = (f, LCPS.FunTbl.lookup calleetbl f)
+              fun addCL f = (f, CPS.FunTbl.lookup calleetbl f)
           in  Cluster {
                 entries=map addCL (top @ entries),
                 internals=map addCL internals
               }
           end
         fun extract (cell, clusters: cluster list) =
-          case UF.get cell
+          case URef.!! cell
             of [] => (* Already collected *) clusters
              | functions => (
-                 UF.set (cell, []);
+                 URef.update (cell, []);
                  convert functions :: clusters
                )
     in  rev (
-          LCPS.FunTbl.fold
+          CPS.FunTbl.fold
           extract
-          (extract (LCPS.FunTbl.lookup funtbl topF, []))
+          (extract (CPS.FunTbl.lookup funtbl topF, []))
           funtbl
         )
     end
@@ -189,7 +190,7 @@ end = struct
       "}"
     ]
 
-  fun edgeToString (f: LCPS.function, succs: LCPS.function list) = concat [
+  fun edgeToString (f: CPS.function, succs: CPS.function list) = concat [
     LV.lvarName (#2 f), "->{",
       String.concatWithMap "," (LV.lvarName o #2) succs,
     "}"
@@ -206,7 +207,7 @@ end = struct
 
   fun check (cl as Cluster {entries, internals}) =
     let val all = entries @ internals
-        fun find (f: LCPS.function) =
+        fun find (f: CPS.function) =
           case List.find (fn (g', _) => LV.same (#2 f, #2 g')) all
             of NONE => (
                  print ("Error: function " ^ LV.lvarName (#2 f)
@@ -218,11 +219,11 @@ end = struct
 
         fun dfs ([], seen) = seen
           | dfs ((f, fs)::todo, seen) =
-          if LCPS.FunSet.member (seen, f) then
+          if CPS.FunSet.member (seen, f) then
             dfs (todo, seen)
           else
-            dfs (map find fs @ todo, LCPS.FunSet.add (seen, f))
-        val seen = dfs (entries, LCPS.FunSet.empty)
+            dfs (map find fs @ todo, CPS.FunSet.add (seen, f))
+        val seen = dfs (entries, CPS.FunSet.empty)
     in  case entries
           of [] => (
                print "Warning: unreachable cluster:\n";
@@ -231,7 +232,7 @@ end = struct
                ()
              )
            | _ => app (fn (f, _) =>
-               if not (LCPS.FunSet.member (seen, f)) then
+               if not (CPS.FunSet.member (seen, f)) then
                  (print ("Warning: function " ^ LV.lvarName (#2 f)
                          ^ " is not reachable from roots\n");
                   print (toString' cl);
@@ -246,11 +247,11 @@ end
 datatype graph = Graph of {
   roots: function list,
   nodes: function list,
-  fmap: function LCPS.FunMap.map,
-  kmap: cont LCPS.FunMap.map
+  fmap: function CPS.FunMap.map,
+  kmap: cont CPS.FunMap.map
 }
 and function = Function of {
-  cps: LCPS.function,
+  cps: CPS.function,
   isClusterEntry: bool,
   sccnum: int,
   entry: stage,
@@ -258,17 +259,17 @@ and function = Function of {
   callers: stage list ref
 }
 and cont = Cont of {
-  cps: LCPS.function,
+  cps: CPS.function,
   stage: stage
 }
 and stage = Stage of {
   succs: successor,
-  succlbl: LCPS.label,
+  succlbl: CPS.label,
   preds: stage list ref,
   function: function option ref,
-  exp: LCPS.cexp,
+  exp: CPS.cexp,
   recursive: bool,
-  fixes: LCPS.function list list,
+  fixes: CPS.function list list,
   defGP: LV.Set.set,
   defFP: LV.Set.set,
   useGP: LV.Set.set,
@@ -286,15 +287,15 @@ and successor
   | Join     of cont
   | Branch   of (stage * prob) list
 and callee
-  = Direct of LCPS.function
-  | Known  of LCPS.function list
+  = Direct of CPS.function
+  | Known  of CPS.function list
   | Escape
 
 datatype obj = Handler | Kont of cont | Func of function
 
 (* Helper functions for the graph *)
 structure Graph = struct
-  fun stamp (Stage { exp, ... }): LCPS.label = LCPS.labelOf exp
+  fun stamp (Stage { exp, ... }): CPS.label = CPS.labelOf exp
 
   fun succStages Return = []
     | succStages (TailCall _) = []
@@ -349,7 +350,7 @@ structure Graph = struct
           "}\n",
       "  # maxLiveGP: {", Int.toString maxLiveGP, "}\n",
       "  # maxLiveFP: {", Int.toString maxLiveFP, "}\n",
-      PPLCps.print1 (2, SOME 2) exp, "\n",
+      PPCps.cexpToString exp, "\n",
       "  ...\n",
       "  ", toStringSucc succs, "\n"
     ]
@@ -384,7 +385,7 @@ structure Graph = struct
        | NONE => function := SOME f
 
   fun representative (Graph {fmap, ...}) =
-    case LCPS.FunMap.firsti fmap
+    case CPS.FunMap.firsti fmap
       of SOME (f, _) => f
        | NONE => raise Fail "empty graph"
 
@@ -394,11 +395,11 @@ structure Graph = struct
   structure GKey : sig include ORD_KEY include HASH_KEY end = struct
     type ord_key = graph
     fun compare (g1, g2) =
-      LCPS.FunMap.Key.compare (representative g1, representative g2)
+      CPS.FunMap.Key.compare (representative g1, representative g2)
     type hash_key = graph
-    val hashVal = LCPS.FunTbl.Key.hashVal o representative
+    val hashVal = CPS.FunTbl.Key.hashVal o representative
     fun sameKey (g1, g2) =
-      LCPS.FunTbl.Key.sameKey (representative g1, representative g2)
+      CPS.FunTbl.Key.sameKey (representative g1, representative g2)
   end
   structure GMap = RedBlackMapFn(GKey)
   structure GSet = RedBlackSetFn(GKey)
@@ -407,11 +408,11 @@ structure Graph = struct
   structure SKey : sig include ORD_KEY include HASH_KEY end = struct
     type ord_key = stage
     fun compare (Stage {exp=e1, ...}, Stage {exp=e2, ...}) =
-      LCPS.Map.Key.compare (e1, e2)
+      CPS.Map.Key.compare (e1, e2)
     type hash_key = stage
-    val hashVal = LCPS.Tbl.Key.hashVal o (fn Stage {exp, ...} => exp)
+    val hashVal = CPS.Tbl.Key.hashVal o (fn Stage {exp, ...} => exp)
     fun sameKey (Stage {exp=e1, ...}, Stage {exp=e2, ...}) =
-      LCPS.Tbl.Key.sameKey (e1, e2)
+      CPS.Tbl.Key.sameKey (e1, e2)
   end
   structure SMap = RedBlackMapFn(SKey)
   structure SSet = RedBlackSetFn(SKey)
@@ -568,7 +569,7 @@ end (* structure BranchPredict *)
 structure Convert :> sig
   val convert : cluster list * S.t * W.ctx -> graph list
 end = struct
-  structure SCC = GraphSCCFn(LCPS.FunMap.Key)
+  structure SCC = GraphSCCFn(CPS.FunMap.Key)
 
   fun isFloatTy (CPS.FLTt _) = true
     | isFloatTy _ = false
@@ -581,23 +582,23 @@ end = struct
 
   fun mkGraph (Cluster {entries, internals}) =
     let val map = List.foldl (fn ((f, succs), map) =>
-            LCPS.FunMap.insert (map, f, succs)
-          ) LCPS.FunMap.empty (entries @ internals)
+            CPS.FunMap.insert (map, f, succs)
+          ) CPS.FunMap.empty (entries @ internals)
         val roots = List.map #1 entries
-        fun follow f = LCPS.FunMap.lookup (map, f)
+        fun follow f = CPS.FunMap.lookup (map, f)
     in  {roots=roots, follow=follow}
     end
 
-  fun sccTbl (components: SCC.component list): LCPS.function -> int =
-    let val tbl = LCPS.FunTbl.mkTable (32, Fail "not in scc tbl")
-        val insert = LCPS.FunTbl.insert tbl
+  fun sccTbl (components: SCC.component list): CPS.function -> int =
+    let val tbl = CPS.FunTbl.mkTable (32, Fail "not in scc tbl")
+        val insert = CPS.FunTbl.insert tbl
         fun assign (i, []) = ()
           | assign (i, SCC.SIMPLE f :: rest) =
               (insert (f, i); assign (i + 1, rest))
           | assign (i, SCC.RECURSIVE fs :: rest) =
               (app (fn f => insert (f, i)) fs; assign (i + 1, rest))
     in  assign (0, components);
-        (fn f => case LCPS.FunTbl.find tbl f of SOME i => i | NONE => ~1)
+        (fn f => case CPS.FunTbl.find tbl f of SOME i => i | NONE => ~1)
         (* GROSS HACK: the dummy cont is not in the scc table *)
          (* raise Fail (LV.lvarName (#2 f) ^ " not in scc tbl")) *)
     end
@@ -608,7 +609,7 @@ end = struct
     defGP: LV.Set.set, defFP: LV.Set.set,
     useGP: LV.Set.set, useFP: LV.Set.set,
     liveInGP: LV.Set.set, liveInFP: LV.Set.set,
-    fixes: LCPS.function list list,
+    fixes: CPS.function list list,
     maxLiveGP: int, maxLiveFP: int
   }
 
@@ -629,7 +630,7 @@ end = struct
     end
 
   fun deffix (
-    fix: LCPS.function list,
+    fix: CPS.function list,
     { defGP, defFP, useGP, useFP, liveInGP, liveInFP, fixes, maxLiveGP, maxLiveFP }
     : vdata
   ): vdata =
@@ -713,8 +714,8 @@ end = struct
     in  List.tl (rev postorder) (* reverse post-order without the entry *)
     end
 
-  fun updateBackRefs (funmap: function LCPS.FunMap.map): unit =
-    let fun lookup f = LCPS.FunMap.lookup (funmap, f)
+  fun updateBackRefs (funmap: function CPS.FunMap.map): unit =
+    let fun lookup f = CPS.FunMap.lookup (funmap, f)
                        handle e => (print (LV.lvarName (#2 f)); raise e)
         fun dfs ([], f, seen) = ()
           | dfs (stage :: todo, f, seen) =
@@ -739,20 +740,20 @@ end = struct
                     Graph.updatePred (stage, next);
                     dfs (next @ todo, f, LV.Set.add (seen, Graph.stamp stage))
                 end
-    in  LCPS.FunMap.app (fn f as Function {entry, cps, ...} =>
+    in  CPS.FunMap.app (fn f as Function {entry, cps, ...} =>
           dfs ([entry], f, LV.Set.empty)
         ) funmap
     end
 
   fun convertTop (
-    getSCC: LCPS.function -> int,
+    getSCC: CPS.function -> int,
     info: obj LV.Tbl.hash_table,
     syn: S.t,
     web: W.ctx,
-    isEntry: LCPS.function -> bool,
-    top: LCPS.function
+    isEntry: CPS.function -> bool,
+    top: CPS.function
   ): unit = (* side-effect the info tbl *)
-    let datatype cexp = datatype LCPS.cexp
+    let datatype cexp = datatype CPS.cexp
         (* val currSCC = scc f *)
         (* this definition needs work: what does it mean to be recursive in
          * imprecise call graph? *)
@@ -770,7 +771,7 @@ end = struct
         val addInfo = LV.Tbl.insert info
         val findInfo = LV.Tbl.find info
         val process = process syn
-        fun scan scc (APP (app as (label, f, args))): successor * LCPS.label * bool * vdata =
+        fun scan scc (APP (app as (label, f, args))): successor * CPS.label * bool * vdata =
               let val f = varOf f
                   (* triage the call *)
                   val succ =
@@ -820,13 +821,13 @@ end = struct
                   val data = process ([], CPS.VAR f :: args, initData)
               in  (succ, label, recursive, data)
               end
-          | scan scc (exp as FIX (label, functions, e)) =
+          | scan scc (exp as FIX (functions, e)) =
               let val group = S.groupOfExp syn exp
                   val (uses, defs) =
                     case functions
                       of [f as ((CPS.CONT|CPS.KNOWN_CONT),name,_,_,_)] =>
                            let val cont = scanCont scc f
-                               fun cvt (f: LCPS.function) = (#2 f, CPS.CNTt [])
+                               fun cvt (f: CPS.function) = (#2 f, CPS.CNTt [])
                            in  addInfo (name, Kont cont);
                                (* (map CPS.VAR fv, map cvt functions) *)
                                ([], map cvt functions)
@@ -835,7 +836,7 @@ end = struct
                            let (* val fv = LV.Set.toList (S.groupFV syn group) *)
                                fun scan'n'add f =
                                  addInfo (#2 f, Func (scanFunc f))
-                               fun cvt (f: LCPS.function) = (#2 f, CPS.FUNt)
+                               fun cvt (f: CPS.function) = (#2 f, CPS.FUNt)
                                (* CONSIDER: setting the fv of functions as uses
                                 * *)
                            (* in  (map CPS.VAR fv, map cvt functions) *)
@@ -847,7 +848,7 @@ end = struct
                   val data = deffix (functions, data)
               in  (succ, label, re, data)
               end
-          | scan scc (BRANCH (label, test, args, _, e1, e2)) =
+          | scan scc (BRANCH (test, args, label, e1, e2)) =
               let val (succ1, label1, re1, data1) = scan scc e1
                   val (succ2, label2, re2, data2) = scan scc e2
                   val stage1 = mkStage (succ1, label1, re1, data1, e1)
@@ -869,7 +870,7 @@ end = struct
                     Branch [(stage1, trueProb), (stage2, notP trueProb)]
               in  (succ, label, re1 orelse re2, data)
               end
-          | scan scc (SWITCH (label, v, _, exps)) =
+          | scan scc (SWITCH (v, label, exps)) =
               let (* NEEDSWORK: multi-arm branch prediction *)
                   val prob = 1.0 / real (length exps)
                   val (liveInGP, liveInFP, re, branches) =
@@ -893,36 +894,36 @@ end = struct
                   val succ = Branch branches
               in  (succ, label, re, data)
               end
-          | scan scc (RECORD (_, _, fields, x, e)) =
+          | scan scc (RECORD (_, fields, x, e)) =
               let val (succ, label, re, data) = scan scc e
-                  val data = process ([(x, CPSUtil.BOGt)], map #2 fields, data)
+                  val data = process ([(x, CPSUtil.BOGt)], map #1 fields, data)
               in  (succ, label, re, data)
               end
-          | scan scc (SELECT (_, _, v, x, ty, e)) =
+          | scan scc (SELECT (_, v, x, ty, e)) =
               let val (succ, label, re, data) = scan scc e
                   val data = process ([(x, ty)], [v], data)
               in  (succ, label, re, data)
               end
           | scan _ (OFFSET _) = raise Fail "offset"
-          | scan scc (SETTER (_, _, args, e)) =
+          | scan scc (SETTER (_, args, _, e)) =
               let val (succ, label, re, data) = scan scc e
                   val data = process ([], args, data)
               in  (succ, label, re, data)
               end
-          | scan scc (LOOKER (_, CPS.P.GETHDLR, args, x, ty, e)) =
+          | scan scc (LOOKER (CPS.P.GETHDLR, args, x, ty, e)) =
               let val () = addInfo (x, Handler)
                   val (succ, label, re, data) = scan scc e
                   val data = process ([(x, ty)], args, data)
               in  (succ, label, re, data)
               end
-          | scan scc (LOOKER (_, _, args, x, ty, e)
-                     |ARITH  (_, _, args, x, ty, e)
-                     |PURE   (_, _, args, x, ty, e)) =
+          | scan scc (LOOKER (_, args, x, ty, e)
+                     |ARITH  (_, args, x, ty, e)
+                     |PURE   (_, args, x, ty, e)) =
               let val (succ, label, re, data) = scan scc e
                   val data = process ([(x, ty)], args, data)
               in  (succ, label, re, data)
               end
-          | scan scc (RCC (_, _, _, _, args, rets, e)) =
+          | scan scc (RCC (_, _, _, args, rets, e)) =
               let val (succ, label, re, data) = scan scc e
                   val data = process (rets, args, data)
               in  (succ, label, re, data)
@@ -997,14 +998,14 @@ end = struct
           S.isTopLevel syn f orelse not (W.isClean (W.webOfFun (web, f)))
 
         val info = LV.Tbl.mkTable (S.numFuns syn, Fail "info")
-        fun lookupFunc (f: LCPS.function) =
+        fun lookupFunc (f: CPS.function) =
           case LV.Tbl.find info (#2 f)
             of SOME (Func func) => (f, func)
              | SOME _ =>
                  raise Fail (concat [LV.lvarName (#2 f), " has the wrong type"])
              | NONE =>
                  raise Fail (concat [LV.lvarName (#2 f), " does not exist"])
-        fun lookupKont (f: LCPS.function) =
+        fun lookupKont (f: CPS.function) =
           case LV.Tbl.find info (#2 f)
             of SOME (Kont kont) => kont
              | SOME _ =>
@@ -1019,15 +1020,15 @@ end = struct
               val nodes = map (lookupFunc o #1) internals
               val all = roots @ nodes
               val funmap = foldl (fn ((f, function), m) =>
-                  LCPS.FunMap.insert (m, f, function)
-                ) LCPS.FunMap.empty all
+                  CPS.FunMap.insert (m, f, function)
+                ) CPS.FunMap.empty all
               val cntmap = foldl (fn ((f, function), m) =>
                   foldl
                     (fn (k as ((CPS.CONT|CPS.KNOWN_CONT), _, _, _, _), m) =>
-                          LCPS.FunMap.insert (m, k, lookupKont k)
+                          CPS.FunMap.insert (m, k, lookupKont k)
                       | (_, m) => m
                   ) m (List.concat (Graph.allFixes function))
-                ) LCPS.FunMap.empty all
+                ) CPS.FunMap.empty all
               val () = updateBackRefs funmap
           in  Graph { roots=map #2 roots, nodes=map #2 nodes, fmap=funmap, kmap=cntmap }
           end

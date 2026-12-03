@@ -22,42 +22,34 @@
  *
  ****************************************************************************)
 
-functor CFAClosure(MachSpec : MACH_SPEC) : sig
-  val closeCPS : string * CPS.function -> CPS.function
-    (* `closeCPS (filename, f)` closure-convert all inner functions in `f`.
+functor NewClosure(MachSpec : MACH_SPEC) : sig
+  val closeCPS : CPS.function -> CPS.function
+    (* `closeCPS f` closure-convert all inner functions in `f`.
      * The input `f` is assumed to be a closed function, representing the
      * module, and all functions after the conversion are closed. *)
 end = struct
-  structure LCPS = LabelledCPS
   structure DecideConvention = DecideConventionFn(MachSpec)
   structure DecideClosure = DecideClosureFn(MachSpec)
-  structure Config = Control.NC
+  structure Config = Control.CL
   structure LV = LambdaVar
 
   (* The main procedure *)
-  fun close (source: string, cps: CPS.function): CPS.function =
-    let (* Perform ETA-expansion for continuations (currently disabled) *)
-        val cps =
-          if !Config.etaExpand then EtaConv.expand cps else cps
-
-        (* Calculate a restricted version of escaping functions for backward
+  fun closeCPS (cps: CPS.function): CPS.function =
+    let (* Calculate a restricted version of escaping functions for backward
          * compatibility.
          * TODO: consider removing this *)
         val (cps, _, _, ekfuns) = FreeClose.freemapClose cps
-        val ekfuns    = fn (f: LCPS.function) => ekfuns (#2 f)
-
-        (* Label the CPS IR for flow analysis *)
-        val lcps = LabelledCPS.labelF cps
+        val ekfuns    = fn (f: CPS.function) => ekfuns (#2 f)
 
         (* Calculate syntactic information for the IR *)
-        val syntactic = SyntacticInfo.calculate lcps
+        val syntactic = SyntacticInfo.calculate cps
 
         (* Run 0-CFA *)
-        val result = FlowCFA.analyze (syntactic, lcps)
+        val result = CFA.analyze (syntactic, cps)
 
         (* Derive def-use webs (i.e., closure classses) *)
         val web = Web.calculate (result, syntactic)
-        val () = if !Config.dumpWeb then Web.dump web else ()
+        val () = if !Config.showWeb then Web.dump web else ()
 
         (* Derive control-flow graphs from the flow analysis *)
         val clusters = ControlFlow.cluster (syntactic, web)
@@ -75,34 +67,18 @@ end = struct
         (* Decide a closure layout for each function *)
         val decision =
           DecideClosure.decide (
-            lcps, syntactic, web, snum', nfreevars', ekfuns, webconv
+            cps, syntactic, web, snum', nfreevars', ekfuns, webconv
           )
         val decision = DecisionOpt.optimize decision
         val () =
-          if !Config.dumpDecision then
+          if !Config.showDecision then
             ClosureDecision.dump (decision, syntactic)
           else
             ()
 
         (* Transform the program using the decision *)
-        val lcps =
-          Transform.transform (lcps, decision, web, syntactic, source)
-
-        (* Convert Labelled CPS back to CPS *)
-        val cps = LCPS.unlabelF lcps
         val cps =
-          if !Config.instrument then
-            Instrumentation.instrument (
-              ClosureDecision.toInstrumentInfo decision, cps
-            )
-          else
-            cps
+          Transform.transform (cps, decision, web, syntactic)
     in  UnRebind.unrebind cps
     end
-
-  fun closeCPS (source, cps) =
-    let val () = print "[new"
-    in  close (source, cps) before print "] "
-    end
-
 end

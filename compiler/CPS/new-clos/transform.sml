@@ -8,17 +8,16 @@
 
 structure Transform :> sig
   val transform
-    : LabelledCPS.function * ClosureDecision.t * Web.ctx * SyntacticInfo.t * string
-   -> LabelledCPS.function
+    : CPS.function * ClosureDecision.t * Web.ctx * SyntacticInfo.t
+   -> CPS.function
 end = struct
   structure D = ClosureDecision
   structure EnvID = D.EnvID
-  structure LCPS = LabelledCPS
   structure LV = LambdaVar
   structure S = SyntacticInfo
   structure W = Web
-  structure G = Group
-  structure Config = Control.NC
+  structure G = S.Group
+  structure Config = Control.CL
 
   val bogusTy = CPS.PTRt CPS.VPT
   val bogusFltTy = CPS.FLTt Target.defaultRealSz
@@ -35,12 +34,12 @@ end = struct
 
   fun eraseTy ty = if isMLTy ty then bogusTy else ty
 
-  val varOfEnv = EnvID.unwrap : EnvID.t -> LCPS.lvar
+  val varOfEnv = EnvID.unwrap : EnvID.t -> CPS.lvar
 
   datatype path
     = Direct
     | Path of pathrep
-    | Create of { function: LCPS.function option, env: (LV.lvar * pathrep option) option }
+    | Create of { function: CPS.function option, env: (LV.lvar * pathrep option) option }
   withtype pathrep
     = { base: LV.lvar, via: (int * EnvID.t * D.object) list, final: int }
 
@@ -83,7 +82,7 @@ end = struct
   datatype value = Function of {
                      code: D.code,
                      env: D.environment,
-                     knowncode: LCPS.function option,
+                     knowncode: CPS.function option,
                      pkg: CPS.lvar option
                    }
                  | Value of CPS.cty
@@ -96,7 +95,7 @@ end = struct
   fun freshLV lvar = LV.dupLvar lvar
   fun freshNLV (lvar, n) = lvar :: List.tabulate (n - 1, fn _ => freshLV lvar)
 
-  fun sameF (f: LCPS.function) (g: LCPS.function) = LV.same (#2 f, #2 g)
+  fun sameF (f: CPS.function) (g: CPS.function) = LV.same (#2 f, #2 g)
 
   fun valueToS (Function { code, env, knowncode, pkg }) =
         concat [D.codeToS code, "(", D.envToS env, "...) pkg: ",
@@ -119,16 +118,16 @@ end = struct
     val initial    : unit -> t
     val newContext : t * path LV.Map.map -> t
 
-    val addfun : t * LCPS.lvar * D.code * D.environment * LCPS.function option -> t
-    val addval : t * LCPS.lvar * CPS.cty -> t
+    val addfun : t * CPS.lvar * D.code * D.environment * CPS.function option -> t
+    val addval : t * CPS.lvar * CPS.cty -> t
     val addenv : t * D.heap * EnvID.t * D.object -> t
-    val addvar : t * LCPS.lvar -> t
+    val addvar : t * CPS.lvar -> t
     val addaccess : t * path LV.Map.map -> t
 
-    val protocolOf  : t * LCPS.lvar -> value
-    val expansionOf : t * LCPS.lvar * int -> D.slot
-    val isInScope : t * LCPS.lvar -> bool
-    val pathOf : t * LCPS.lvar -> path
+    val protocolOf  : t * CPS.lvar -> value
+    val expansionOf : t * CPS.lvar * int -> D.slot
+    val isInScope : t * CPS.lvar -> bool
+    val pathOf : t * CPS.lvar -> path
 
     val dump : t -> unit
   end = struct
@@ -311,7 +310,7 @@ end = struct
              of [] => raise Fail "empty web"
               | (f :: fs) => (f, fs))
         fun getCodeEnv f =
-          let val D.Closure {code, env} = LCPS.FunMap.lookup (repr, f)
+          let val D.Closure {code, env} = CPS.FunMap.lookup (repr, f)
           in  (code, env)
           end
         fun checkCode (D.Direct _, D.Direct _) = ()
@@ -348,7 +347,7 @@ end = struct
   fun knownCode (web: W.ctx, v) = singlelist (W.callee (web, v))
 
   fun webenv ((ctx, D.T {repr, ...}, web, syn): env, v) :
-    Web.kind * D.code * D.environment * LCPS.function option =
+    Web.kind * D.code * D.environment * CPS.function option =
     (case Web.webOfVar (web, v)
        of SOME w =>
            (case Web.content w
@@ -367,7 +366,7 @@ end = struct
                     knownCode (web, v))
                | { pollution=(W.Clean|W.Boxed), defs, kind, ... } =>
                    let val f = Vector.sub (defs, 0)
-                       val D.Closure {code, env} = LCPS.FunMap.lookup (repr, f)
+                       val D.Closure {code, env} = CPS.FunMap.lookup (repr, f)
                        val code =
                          (case code
                             of D.Direct f => D.Direct f
@@ -400,13 +399,13 @@ end = struct
                     D.Boxed (EnvID.wrap v),
                     NONE)))
 
-  fun funkind (env as (_, dec, _, syn): env, function: LCPS.function) =
+  fun funkind (env as (_, dec, _, syn): env, function: CPS.function) =
     let val (kind, name, _, _, _) = function
         val D.T { repr, ... } = dec
-        val D.Closure { code, ... } = LCPS.FunMap.lookup (repr, function)
+        val D.Closure { code, ... } = CPS.FunMap.lookup (repr, function)
         fun directCall (D.Direct _) = true
           | directCall _ = false
-    in  if directCall code (* orelse LCPS.Set.all isCall uses *) then
+    in  if directCall code (* orelse CPS.Set.all isCall uses *) then
           CPS.KNOWN
         else
           (case kind
@@ -470,9 +469,9 @@ end = struct
     in  dfs (roots, LV.Map.empty)
     end
 
-  fun buildAccessMap (env: env, f: LCPS.function, muts) : path LV.Map.map =
+  fun buildAccessMap (env: env, f: CPS.function, muts) : path LV.Map.map =
     let val (ctx, D.T { repr, heap, ... }, _, _) = env
-        (* val roots  = LCPS.FunMap.lookup (repr, f) *)
+        (* val roots  = CPS.FunMap.lookup (repr, f) *)
         fun slotToKey (D.Var (v, _)) = v
           | slotToKey (D.Expand (v, i, _)) =
               slotToKey (C.expansionOf (ctx, v, i) handle e => raise e)
@@ -493,7 +492,7 @@ end = struct
           handle e => raise e
         val access = accessFrom (ctx, heap, slots)
 
-        fun addSharedEnv (access, g: LCPS.function, e: EnvID.t) =
+        fun addSharedEnv (access, g: CPS.function, e: EnvID.t) =
           (* If the mutually recursive functions need a closure,
            * we create one from the base. *)
           let val otherClosure =
@@ -545,7 +544,7 @@ end = struct
             if sameF f g then
               access
             else
-              let val D.Closure { code, env } = LCPS.FunMap.lookup (repr, g)
+              let val D.Closure { code, env } = CPS.FunMap.lookup (repr, g)
               in  case (code, env)
                     of ((D.SelectFrom _ | D.KnownPointer _), D.Boxed e) =>
                          addSharedEnv (access, g, e)
@@ -585,6 +584,7 @@ end = struct
       of CPS.VAR v => S.typeof syn v
        | CPS.LABEL _ => raise Fail "label"
        | CPS.NUM {ty, ...} => CPS.NUMt ty
+       | CPS.ENUM _ => CPS.ENUMt
        | CPS.REAL {ty, ...} => CPS.FLTt ty
        | CPS.STRING _ => raise Fail "string"
        | CPS.VOID => raise Fail "void"
@@ -593,22 +593,20 @@ end = struct
     map (fn v => (v, lookupTy env v)) values
 
 
-  type header = LCPS.cexp -> LCPS.cexp
+  type header = CPS.cexp -> CPS.cexp
 
   (* TODO: generate correct type for intermediate record selection *)
   fun pathToHdr (env: env, Path { base, via, final }, name, cty) : C.t * header =
         let val (ctx, dec, web, syn) = env
             fun select (ctx, [], from, hdr) =
                   let fun h cexp =
-                        LCPS.SELECT (LCPS.mkLabel (),
-                          final, CPS.VAR from, name, cty, cexp)
+                        CPS.SELECT (final, CPS.VAR from, name, cty, cexp)
                   in  (ctx, hdr o h)
                   end
               | select (ctx, (i, e, obj)::via, from, hdr) =
                   let val name = varOfEnv e
                       fun h cexp =
-                        LCPS.SELECT (LCPS.mkLabel (),
-                          i, CPS.VAR from, name, bogusTy, cexp)
+                        CPS.SELECT (i, CPS.VAR from, name, bogusTy, cexp)
                       val ctx = addInScope ((ctx, dec, web, syn), name, bogusTy)
                   in  select (ctx, via, name, hdr o h)
                   end
@@ -620,22 +618,22 @@ end = struct
             val fields =
               (case env
                  of SOME (name, SOME { base, via, final }) =>
-                      [(LCPS.mkLabel (), CPS.VAR base,
+                      [(CPS.VAR base,
                         accesspath (map #1 via @ [final]))]
                   | SOME (name, NONE) =>
-                      [(LCPS.mkLabel (), CPS.VAR name, CPS.OFFp 0)]
+                      [(CPS.VAR name, CPS.OFFp 0)]
                   | NONE => [])
             val fields =
               (case function
                  of SOME f =>
-                      (LCPS.mkLabel (), CPS.LABEL (#2 f), CPS.OFFp 0) :: fields
+                      (CPS.LABEL (#2 f), CPS.OFFp 0) :: fields
                   | NONE => fields)
             val () =
               if List.null fields then
                 raise Fail "Closure: impossible empty other closure"
               else ()
             fun hdr cexp =
-              LCPS.RECORD (LCPS.mkLabel (), CPS.RK_ESCAPE, fields, name, cexp)
+              CPS.RECORD (CPS.RK_ESCAPE, fields, name, cexp)
         in  (ctx, hdr)
         end
     | pathToHdr ((ctx, _, _, _): env, Direct, name, cty) = (ctx, Fn.id)
@@ -711,7 +709,7 @@ end = struct
   fun fixrecord (env: env, kind: CPS.record_kind, values: (CPS.value * CPS.cty) list)
     : header * env * (CPS.value * CPS.accesspath) list =
     case kind
-      of (CPS.RK_RAW64BLOCK | CPS.RK_FCONT) =>
+      of (CPS.RK_RAWBLOCK | CPS.RK_FCONT) =>
            let val (hdr, env) = fixaccess (env, values)
            in  (hdr, env, map (fn (v, _) => (v, CPS.OFFp 0)) values)
            end
@@ -736,16 +734,15 @@ end = struct
           (* ignoring the type since it is implied in the object kind *)
         val (hdr, env as (ctx, dec, web, syn), fields) = fixfields (env, fields)
         val name = varOfEnv e
-        val fields = map (fn (base, ap) => (LCPS.mkLabel (), base, ap)) fields
         val fields =
           if List.null fields then
             (print "Warning [closure]: allocating 0-size env\n";
-             [(LCPS.mkLabel (), tagInt 0, CPS.OFFp 0)])
+             [(tagInt 0, CPS.OFFp 0)])
             (* (D.dump (dec, syn); raise Fail "GC is not gonna like this") *)
           else
             fields
         val hdr = fn cexp =>
-          hdr (LCPS.RECORD (LCPS.mkLabel (), recKind, fields, name, cexp))
+          hdr (CPS.RECORD (recKind, fields, name, cexp))
     in  (hdr, (addInScope ((ctx, dec, web, syn), name, bogusTy), dec, web, syn))
     end
 
@@ -755,8 +752,8 @@ end = struct
       in  (hdr o hdr', env)
       end) (fn cexp => cexp, env) es
 
-  fun expandargs (env: env, args: LCPS.lvar list, tys: LCPS.cty list)
-    : LCPS.lvar list * CPS.cty list * env =
+  fun expandargs (env: env, args: CPS.lvar list, tys: CPS.cty list)
+    : CPS.lvar list * CPS.cty list * env =
     let val (ctx, dec as D.T {repr, ...}, web, syn) = env
         fun dupN (n, []) = ([], [])
           | dupN (n, ty :: tys) =
@@ -863,7 +860,7 @@ end = struct
 
   fun closefun (env: env, functions) (f as (fk, name, args, tys, body)) =
     let val (ctx, dec as D.T {repr, ...}, web, syn) = env
-        val D.Closure { code, env } = LCPS.FunMap.lookup (repr, f)
+        val D.Closure { code, env } = CPS.FunMap.lookup (repr, f)
         val (envs, envtys) =
           (case env
              of D.Boxed e => ([varOfEnv e], [bogusTy])
@@ -905,14 +902,14 @@ end = struct
         (* val () = print "\n" *)
     in  (fk, name, args, tys, close (env, body))
     end
-  and close (env, cexp as LCPS.FIX (label, bindings, exp)) =
+  and close (env, cexp as CPS.FIX (bindings, exp)) =
         let val group = G.fromExp cexp
             val D.T { allo, repr, ... } = #2 env
             val envs  = Option.getOpt (G.Map.find (allo, group), [])
             val fixkind = funkind (env, List.hd bindings)
             val (allocateHdr, env) = allocate (fixkind, env, envs)
             fun addproto (f, (ctx, dec, syn, web)) =
-              let val D.Closure { code, env } = LCPS.FunMap.lookup (repr, f)
+              let val D.Closure { code, env } = CPS.FunMap.lookup (repr, f)
               in  (C.addfun (ctx, #2 f, code, env, SOME f), dec, syn, web)
               end
             val env = foldl addproto env bindings
@@ -921,13 +918,13 @@ end = struct
             (* (LV.lvarName o #2) bindings, "\n"] *)
             (* val () = C.dump (#1 env) *)
             (* val () = print "\n" *)
-        in  LCPS.FIX (label, bindings, allocateHdr (close (env, exp)))
+        in  CPS.FIX (bindings, allocateHdr (close (env, exp)))
         end
-    | close (env as (ctx, dec, web, syn), LCPS.APP (label, CPS.VAR f, args)) =
+    | close (env as (ctx, dec, web, syn), CPS.APP (label, CPS.VAR f, args)) =
         let val args = expandval (env, args)
             val (hdr, env) = fixaccess (env, args)
-            val mklab = LCPS.mkLabel
-            val label = CPS.LABEL o (#2: LCPS.function -> LCPS.lvar)
+            val mklab = CPS.mkLabel
+            val label = CPS.LABEL o (#2: CPS.function -> CPS.lvar)
             val var = CPS.VAR
             val (code, environ, knowncode, pkg) =
               (case C.protocolOf (ctx, f)
@@ -952,14 +949,14 @@ end = struct
             val hdr = hdr o hdr'
         in  case (code, knowncode)
               of (D.Direct f, _) =>
-                   hdr (LCPS.APP (mklab (), label f, args))
+                   hdr (CPS.APP (mklab (), label f, args))
                | (D.Pointer f, NONE) =>
                    let val (hdr', env) = fixaccess1 (env, var f, S.typeof syn f)
-                       val call = LCPS.APP (mklab (), var f, var f :: args)
+                       val call = CPS.APP (mklab (), var f, var f :: args)
                    in  hdr (hdr' call)
                    end
                | ((D.KnownPointer f, _) | (D.Pointer _, SOME f)) =>
-                   let val call = LCPS.APP (mklab (), label f, label f :: args)
+                   let val call = CPS.APP (mklab (), label f, label f :: args)
                    in  hdr call
                    end
                | (D.SelectFrom { env=idx, selects }, NONE) =>
@@ -976,64 +973,63 @@ end = struct
                        val (ctx, hdr') =
                          pathToHdr (env, Path {base=clos, via=[], final=final},
                                     name, ty)
-                       val call = LCPS.APP (mklab (), var name, var name::args)
+                       val call = CPS.APP (mklab (), var name, var name::args)
                    in  hdr (hdr' call)
                    end
                | (D.SelectFrom _, SOME f) =>
-                   let val call = LCPS.APP (mklab (), label f, label f :: args)
+                   let val call = CPS.APP (mklab (), label f, label f :: args)
                    in  hdr call
                    end
         end
-    | close (env as (ctx, dec, web, syn), LCPS.APP (label, _, args)) =
+    | close (env as (ctx, dec, web, syn), CPS.APP (label, _, args)) =
         raise Fail "calling non-var functions"
-    | close (env, LCPS.RECORD (label, rk, fields, x, exp)) =
-        let val (fields', hdr, env) = fixrecord' (env, rk, map #2 fields)
-            val fields = ListPair.mapEq (fn ((b, ap), (l, _, _)) => (l, b, ap))
-                                        (fields', fields)
-            val env = addvar (env, x, CPS.PTRt (CPS.RPT (List.length fields)))
-        in  hdr (LCPS.RECORD (label, rk, fields, x, close (env, exp)))
+    | close (env, CPS.RECORD (rk, fields, x, exp)) =
+        let val (fields, hdr, env) = fixrecord' (env, rk, map #1 fields)
+            val env = addvar (env, x, CPS.rPtrTy (List.length fields))
+        in  hdr (CPS.RECORD (rk, fields, x, close (env, exp)))
         end
-    | close (env, LCPS.SELECT (label, i, v, x, ty, exp)) =
+    | close (env, CPS.SELECT (i, v, x, ty, exp)) =
         let val (v, hdr, env) = fixaccess1' (env, v)
             val env = addvar (env, x, ty)
-        in  hdr (LCPS.SELECT (label, i, v, x, ty, close (env, exp)))
+        in  hdr (CPS.SELECT (i, v, x, ty, close (env, exp)))
         end
-    | close (env, LCPS.OFFSET _) = raise Fail "Offset"
-    | close (env, LCPS.SWITCH (label, v, x, exps)) =
+    | close (env, CPS.OFFSET _) = raise Fail "Offset"
+    | close (env, CPS.SWITCH (v, x, exps)) =
         let val (v, hdr, env) = fixaccess1' (env, v)
-        in  hdr (LCPS.SWITCH (label, v, x, map (fn e => close (env, e)) exps))
+        in  hdr (CPS.SWITCH (v, x, map (fn e => close (env, e)) exps))
         end
-    | close (env, LCPS.BRANCH (label, br, args, x, exp1, exp2)) =
+    | close (env, CPS.BRANCH (br, args, x, exp1, exp2)) =
         let val (args, hdr, env) = fixaccess' (env, args)
-        in  hdr (LCPS.BRANCH (label, br, args, x,
+        in  hdr (CPS.BRANCH (br, args, x,
                    close (env, exp1), close (env, exp2)))
         end
-    | close (env, LCPS.SETTER (label, st, args, exp)) =
+    | close (env, CPS.SETTER (st, args, label, exp)) =
         let val (args, hdr, env) = fixaccess' (env, args)
-        in  hdr (LCPS.SETTER (label, st, args, close (env, exp)))
+        in  hdr (CPS.SETTER (st, args, label, close (env, exp)))
         end
-    | close (env, LCPS.LOOKER (label, lk, args, x, ty, exp)) =
+    | close (env, CPS.LOOKER (lk, args, x, ty, exp)) =
         let val (args, hdr, env) = fixaccess' (env, args)
             val env = addvar (env, x, ty)
-        in  hdr (LCPS.LOOKER (label, lk, args, x, ty, close (env, exp)))
+        in  hdr (CPS.LOOKER (lk, args, x, ty, close (env, exp)))
         end
-    | close (env, LCPS.ARITH (label, ar, args, x, ty, exp)) =
+    | close (env, CPS.ARITH (ar, args, x, ty, exp)) =
         let val (args, hdr, env) = fixaccess' (env, args)
             val env = addvar (env, x, ty)
-        in  hdr (LCPS.ARITH (label, ar, args, x, ty, close (env, exp)))
+        in  hdr (CPS.ARITH (ar, args, x, ty, close (env, exp)))
         end
-    | close (env, LCPS.PURE (label, pr, args, x, ty, exp)) =
+    | close (env, CPS.PURE (pr, args, x, ty, exp)) =
         let val (args, hdr, env) = fixaccess' (env, args)
             val env = addvar (env, x, ty)
-        in  hdr (LCPS.PURE (label, pr, args, x, ty, close (env, exp)))
+        in  hdr (CPS.PURE (pr, args, x, ty, close (env, exp)))
         end
-    | close (env, LCPS.RCC (label, b, name, ty, args, rets, exp)) =
+    | close (env, CPS.RCC (b, name, ty, args, rets, exp)) =
         let val (args, hdr, env) = fixaccess' (env, args)
-        in  hdr (LCPS.RCC (label, b, name, ty, args, rets, close (env, exp)))
+        in  hdr (CPS.RCC (b, name, ty, args, rets, close (env, exp)))
         end
 
-  fun dummyExn (source: string) : header * LCPS.function =
-    let fun mkfield value = (LCPS.mkLabel (), value, CPS.OFFp 0)
+  (* Unused, for debugging unsound closure conversion *)
+  fun dummyExn (source: string) : header * CPS.function =
+    let fun mkfield value = (value, CPS.OFFp 0)
         fun encode (c: char) = mkfield (tagInt (Char.ord c))
         val datafields = map encode (explode source) @ [encode #"\000"]
         val raiseExn = LV.namedLvar (Symbol.varSymbol "raiseExn")
@@ -1050,16 +1046,16 @@ end = struct
         val hdlrptr = LV.namedLvar (Symbol.varSymbol "hdlrptr")
         fun bogt _ = CPSUtil.BOGt
         val args = [ LV.mkLvar (), closure, cont, cont1, cont2, cont3, LV.mkLvar () ]
-        val f: LCPS.function =
+        val f: CPS.function =
           (CPS.ESCAPE, raiseExn, args, map bogt args,
-           LCPS.RECORD (LCPS.mkLabel (), CPS.RK_RECORD, (mkfield (tagInt 0) :: datafields), theExn,
-           LCPS.LOOKER (LCPS.mkLabel (), CPS.P.GETVAR, [], hdlr, CPS.FUNt,
-           LCPS.SELECT (LCPS.mkLabel (), 0, CPS.VAR hdlr, hdlrptr, CPS.FUNt,
-           LCPS.APP (LCPS.mkLabel (), CPS.VAR hdlrptr, map CPS.VAR [hdlrptr, hdlr, cont, cont1, cont2, cont3, theExn])))))
-    in  (fn cps => LCPS.FIX (LCPS.mkLabel (), [f], cps), f)
+           CPS.RECORD (CPS.RK_RECORD, (mkfield (tagInt 0) :: datafields), theExn,
+           CPS.LOOKER (CPS.P.GETVAR, [], hdlr, CPS.FUNt,
+           CPS.SELECT (0, CPS.VAR hdlr, hdlrptr, CPS.FUNt,
+           CPS.APP (CPS.mkLabel (), CPS.VAR hdlrptr, map CPS.VAR [hdlrptr, hdlr, cont, cont1, cont2, cont3, theExn])))))
+    in  (fn cps => CPS.FIX ([f], cps), f)
     end
 
-  fun reviseDec (D.T {repr, allo, heap}: D.t, raiseExn: LCPS.function): D.t =
+  fun reviseDec (D.T {repr, allo, heap}: D.t, raiseExn: CPS.function): D.t =
     let fun revise (D.Closure {code, env}, heap) =
           (case (code, env)
              of (D.KnownPointer _, D.Boxed envid) =>
@@ -1076,11 +1072,11 @@ end = struct
                       | _ => heap)
               | _ => heap)
 
-        val heap = LCPS.FunMap.foldl revise heap repr
+        val heap = CPS.FunMap.foldl revise heap repr
     in  D.T {repr=repr, allo=allo, heap=heap}
     end
 
-  fun transform ((fk, name, args, tys, body): LCPS.function, dec, web, syn, source) =
+  fun transform ((fk, name, args, tys, body): CPS.function, dec, web, syn) =
     let (*> DEBUG *)
         val () =
           let val D.T { repr, ... } = dec
@@ -1090,8 +1086,6 @@ end = struct
                    | _ => checkWeb (repr, W.defs t)
               ) () web
           end
-        (* val (exnhdr, dummyExn) = dummyExn source *)
-        (* val dec = reviseDec (dec, dummyExn) *)
         (*< DEBUG *)
         val ctx = C.initial ()
         val (ctx, args, tys) =

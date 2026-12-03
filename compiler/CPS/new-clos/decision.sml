@@ -7,10 +7,8 @@
  *)
 
 structure ClosureDecision = struct
-  structure LCPS = LabelledCPS
   structure LV = LambdaVar
   structure S = SyntacticInfo
-  structure I = Instrumentation
 
   structure EnvID :> sig
     type t
@@ -47,17 +45,17 @@ structure ClosureDecision = struct
   datatype slot = EnvID  of EnvID.t
                 | Var    of LV.lvar * CPS.cty
                 | Expand of LV.lvar * int * CPS.cty
-                | ExpandAny of LCPS.function
-                | Code   of LCPS.function
+                | ExpandAny of CPS.function
+                | Code   of CPS.function
                 | NullGP
                 | NullFP
 
   datatype object = Record   of slot list * bool (* shared *)
                   | RawBlock of slot list * CPS.record_kind
 
-  datatype code = Direct of LCPS.function
-                | KnownPointer of LCPS.function
-                | Pointer of LCPS.lvar
+  datatype code = Direct of CPS.function
+                | KnownPointer of CPS.function
+                | Pointer of CPS.lvar
                 | SelectFrom of { env: int, selects: int list }
 
   datatype environment = Boxed of EnvID.t
@@ -66,8 +64,8 @@ structure ClosureDecision = struct
 
   datatype closure = Closure of { code: code, env: environment }
 
-  type repr = closure      LCPS.FunMap.map
-  type allo = EnvID.t list Group.Map.map
+  type repr = closure      CPS.FunMap.map
+  type allo = EnvID.t list S.Group.Map.map
   type heap = object       EnvID.Map.map
 
   datatype t = T of { repr: repr, allo: allo, heap: heap }
@@ -180,17 +178,17 @@ structure ClosureDecision = struct
         | kindToS CPS.ESCAPE = "std"
         | kindToS CPS.NO_INLINE_INTO = "noinline"
 
-      fun funname ((kind, name, _, _, _): LCPS.function) =
+      fun funname ((kind, name, _, _, _): CPS.function) =
         concat [LV.lvarName name, "(", kindToS kind, ")"]
 
       fun printGroup group =
         let val functions = Vector.toList (S.groupFun syn group)
             val () = p ["Group [", cwm "," funname functions, "]:\n"]
             val printed = EnvID.MonoSet.mkEmpty 8
-            val alloc = Option.getOpt (Group.Map.find (allo, group), [])
+            val alloc = Option.getOpt (S.Group.Map.find (allo, group), [])
             val () = p ["  Allocating: [", cwm "," EnvID.toString alloc, "]\n"]
             val () = app (fn f =>
-              let val cl as Closure { env, ... } = LCPS.FunMap.lookup (repr, f)
+              let val cl as Closure { env, ... } = CPS.FunMap.lookup (repr, f)
               in  p ["  ", LV.lvarName (#2 f), " represented as ",
                      closureToS cl, ":\n"];
                   printSlots ("    ", envToSlots env, printed)
@@ -246,17 +244,17 @@ structure ClosureDecision = struct
         | kindToS CPS.ESCAPE = "std"
         | kindToS CPS.NO_INLINE_INTO = "noinline"
 
-      fun funname ((kind, name, _, _, _): LCPS.function) =
+      fun funname ((kind, name, _, _, _): CPS.function) =
         concat [LV.lvarName name, "(", kindToS kind, ")"]
 
       fun printGroup group =
         let val functions = Vector.toList (S.groupFun syn group)
             val () = p ["Group [", cwm "," funname functions, "]:\n"]
             val printed = EnvID.MonoSet.mkEmpty 8
-            val alloc = Option.getOpt (Group.Map.find (allo, group), [])
+            val alloc = Option.getOpt (S.Group.Map.find (allo, group), [])
             val () = p ["  Allocating: [", cwm "," EnvID.toString alloc, "]\n"]
             val () = app (fn f =>
-              let val cl as Closure { env, ... } = LCPS.FunMap.lookup (repr, f)
+              let val cl as Closure { env, ... } = CPS.FunMap.lookup (repr, f)
               in  p ["  ", LV.lvarName (#2 f), " represented as ",
                      closureToS cl, ":\n"];
                   printSlots ("    ", envToSlots env, printed)
@@ -266,40 +264,14 @@ structure ClosureDecision = struct
     in
       printGroup grp
     end
-  fun toInstrumentInfo (T { repr, allo, heap }) : CPS.function -> I.info =
-    let fun kindOfS (EnvID env) =
-              (case EnvID.Map.lookup (heap, env)
-                 of RawBlock (xs, _) => I.Record (map (fn _ => I.Variable) xs)
-                  | Record (slots, _) => I.Record (map kindOfS slots))
-          | kindOfS NullGP = I.Null
-          | kindOfS NullFP = I.Null
-          | kindOfS _ = I.Variable
-        fun shapeOfC closure : I.shape =
-          (case closure
-             of Closure { env=Boxed e, ... } => [kindOfS (EnvID e)]
-              | Closure { env=Flat slots, ... } => map kindOfS slots
-              | Closure { env=FlatAny _, ... } => raise Fail "impossible")
-        val nameTbl =
-          LV.Tbl.mkTable (LCPS.FunMap.numItems repr, Fail "instrumentTbl")
-        fun calculate (f as (_, name, _, _, _): LCPS.function, closure) =
-          LV.Tbl.insert nameTbl (name, shapeOfC closure)
-        val () = LCPS.FunMap.appi calculate repr
-        fun info ((kind, name, args, _, _): CPS.function) =
-          let val shape = LV.Tbl.lookup nameTbl name
-          in  case kind
-                of CPS.KNOWN =>
-                     ListPair.zip (List.drop (args, length args - length shape), shape)
-                 | _ => ListPair.zip (List.tl args, shape)
-          end
-    in  info
-    end
+
 end
 
 structure Arity :> sig
-  datatype arity = One | Fixed of int | Any of LabelledCPS.function
+  datatype arity = One | Fixed of int | Any of CPS.function
   val toString : arity -> string
 end = struct
-  datatype arity = One | Fixed of int | Any of LabelledCPS.function
+  datatype arity = One | Fixed of int | Any of CPS.function
 
   fun toString One = "One"
     | toString (Fixed n) = Int.toString n

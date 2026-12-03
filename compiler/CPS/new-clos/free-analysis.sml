@@ -10,12 +10,10 @@ local
 
 (* shorthands *)
 structure CF   = ControlFlow
-structure LCPS = LabelledCPS
 structure LV   = LambdaVar
 structure S    = SyntacticInfo
 structure W    = Web
 structure WC   = WebConvention
-structure UF   = UnionFind
 structure IS   = IntRedBlackSet
 structure LM   = LV.Map
 structure LS   = LV.Set
@@ -29,10 +27,10 @@ structure FreeAnalysis :> sig
     fv : ltmap, (* a map of free variables to their uses *)
     lv : LV.Set.set option, (* set of free variables on the loop path *)
     sz : int * int, (* estimated frame-size of the current fun *)
-    fs : LCPS.function list, (* direct inner functions defined in the hot path *)
+    fs : CPS.function list, (* direct inner functions defined in the hot path *)
     fr : bool (* is called frequently *)
   }
-  val analyze : S.t * CF.graph list -> (LCPS.function -> sn) * (LCPS.function -> fvinfo)
+  val analyze : S.t * CF.graph list -> (CPS.function -> sn) * (CPS.function -> fvinfo)
 end = struct
 
   (* stage number *)
@@ -42,11 +40,11 @@ end = struct
     fv : ltmap, (* a map of free variables to their uses *)
     lv : LV.Set.set option, (* set of free variables on the loop path *)
     sz : int * int, (* estimated frame-size of the current fun *)
-    fs : LCPS.function list, (* direct inner functions defined in the hot path *)
+    fs : CPS.function list, (* direct inner functions defined in the hot path *)
     fr : bool
   }
-  type fvtbl = fvinfo LCPS.FunTbl.hash_table
-  type sntbl = sn LCPS.FunTbl.hash_table
+  type fvtbl = fvinfo CPS.FunTbl.hash_table
+  type sntbl = sn CPS.FunTbl.hash_table
 
   (* add a single lvar used at stage n *)
   fun addV (sn: sn) (v: CPS.lvar, l: ltmap): ltmap =
@@ -107,16 +105,16 @@ end = struct
        | NONE => default
 
   fun addEntry (
-    f: LCPS.function,
+    f: CPS.function,
     ltmap: ltmap,
     wl: LV.Set.set option,
     gsz: int,
     fsz: int,
-    fs: LCPS.function list,
+    fs: CPS.function list,
     isFreq: bool,
     fvtbl: fvtbl
   ) =
-    LCPS.FunTbl.insert fvtbl (f, {fv=ltmap, lv=wl, sz=(gsz, fsz), fs=fs, fr=isFreq})
+    CPS.FunTbl.insert fvtbl (f, {fv=ltmap, lv=wl, sz=(gsz, fsz), fs=fs, fr=isFreq})
 
   fun mergeWL (NONE, NONE) = NONE
     | mergeWL (NONE, SOME vl) = SOME vl
@@ -171,8 +169,8 @@ end = struct
 
   fun freefix
     (ctx as (fvtbl: fvtbl, sntbl: sntbl,
-             fmap: CF.function LCPS.FunMap.map,
-             kmap: CF.cont LCPS.FunMap.map))
+             fmap: CF.function CPS.FunMap.map,
+             kmap: CF.cont CPS.FunMap.map))
     (sn: sn)
     (free: ltmap)
     (isRecursive: bool)
@@ -183,7 +181,7 @@ end = struct
           cps=fcps as (fk, name, args, _, _), isClusterEntry, entry,
           callers=ref callerStages, ...
         } = f
-        val addsn = LCPS.FunTbl.insert sntbl
+        val addsn = CPS.FunTbl.insert sntbl
         val sn' = if isKnown fk then sn else sn + 1
         val (free, wl, gsz, fsz, fs) = (addsn (fcps, sn'); freevars ctx sn' entry)
         val free = rmvListV (args, free)
@@ -193,7 +191,7 @@ end = struct
           List.mapPartial (fn CF.Stage { function=ref f, ... } => f) callerStages
         val maxCallerSN =
           foldl (fn (CF.Function {cps, ...}, sn) =>
-            case LCPS.FunTbl.find sntbl cps
+            case CPS.FunTbl.find sntbl cps
               of NONE => sn
                | SOME sn' => Int.max (sn, sn')
           ) (sn' + 1) callers
@@ -221,15 +219,15 @@ end = struct
 
   and freecnt
     (ctx as (fvtbl: fvtbl, sntbl: sntbl,
-             fmap: CF.function LCPS.FunMap.map,
-             kmap: CF.cont LCPS.FunMap.map))
+             fmap: CF.function CPS.FunMap.map,
+             kmap: CF.cont CPS.FunMap.map))
     (sn: sn)
     (free: ltmap)
     (k: CF.cont)
     : ltmap * LV.Set.set option * int * int
   =
     let val CF.Cont { cps=fcps as (fk, name, args, _, _), stage } = k
-        val addsn = LCPS.FunTbl.insert sntbl
+        val addsn = CPS.FunTbl.insert sntbl
         val sn = findSN (name, sn, free)
         val sn' = if isKnown fk then sn else sn + 1
         val (free, wl, gsz, fsz, fs) = (addsn (fcps, sn'); freevars ctx sn' stage)
@@ -251,11 +249,11 @@ end = struct
 
   and freevars
     (ctx as (fvtbl: fvtbl, sntbl: sntbl,
-             fmap: CF.function LCPS.FunMap.map,
-             kmap: CF.cont LCPS.FunMap.map))
+             fmap: CF.function CPS.FunMap.map,
+             kmap: CF.cont CPS.FunMap.map))
     (sn: sn)
     (stage: CF.stage)
-    : ltmap * LV.Set.set option * int * int * LCPS.function list
+    : ltmap * LV.Set.set option * int * int * CPS.function list
   =
     let val CF.Stage { succs, fixes, useGP, useFP, defGP, defFP,
                        recursive, ... } = stage
@@ -268,13 +266,13 @@ end = struct
         fun aggregateI (stages: CF.stage list) = foldl (fn (s, acc) =>
             mergeInfoIntersect (sn, freevars ctx sn s, acc)
           ) (LV.Map.empty, NONE, 0, 0, []) stages
-        val addsn = LCPS.FunTbl.insert sntbl
+        val addsn = CPS.FunTbl.insert sntbl
         val (free, wl, gsz, fsz, fs) =
           case succs
             of (CF.Return | CF.TailCall _) =>
                  (LV.Map.empty, NONE, 0, 0, [])
              | CF.Call (_, cont as CF.Cont { cps, ... }) =>
-                 (* (LCPS.FunTbl.insert ktbl (cps, cont); *)
+                 (* (CPS.FunTbl.insert ktbl (cps, cont); *)
                   (LV.Map.empty, NONE, 0, 0, [])
                  (* let val (free, wl, gsz, fsz) = freevars ctx (sn + 1) stage *)
                  (* in  addsn (cps, sn + 1); *)
@@ -283,10 +281,10 @@ end = struct
                  (* end *)
              | (CF.Raise (cont as CF.Cont { cps, ... }) |
                 CF.Join (cont as CF.Cont { cps, ... })) =>
-                 (* (LCPS.FunTbl.insert ktbl (cps, cont); *)
+                 (* (CPS.FunTbl.insert ktbl (cps, cont); *)
                   (LV.Map.empty, NONE, 0, 0, [])
                  (* let val (free, wl, gsz, fsz) = freevars ctx sn stage *)
-                 (* in  if LCPS.FunTbl.inDomain sntbl cps then *)
+                 (* in  if CPS.FunTbl.inDomain sntbl cps then *)
                  (*       (free, wl, gsz, fsz) *)
                  (*     else ( *)
                  (*       addsn (cps, sn); *)
@@ -307,7 +305,7 @@ end = struct
         val (free, nwl, gsz, fsz) =
           foldl (fn (f as (fk, name, _, _, _), (free, nwl, gsz, fsz)) =>
             if isCont fk then
-              let val k = LCPS.FunMap.lookup (kmap, f)
+              let val k = CPS.FunMap.lookup (kmap, f)
                           handle e => (print (LV.lvarName name); raise e)
                   val (free', wl', gsz', fsz') = freecnt ctx sn free k
               in  (mergeUnion (free, free'),
@@ -317,7 +315,7 @@ end = struct
               end
               (* (free, nwl, gsz, fsz) *)
             else
-              let val f = LCPS.FunMap.lookup (fmap, f)
+              let val f = CPS.FunMap.lookup (fmap, f)
                           handle e => raise e
                   val (free', wl', gsz', fsz') = freefix ctx sn free recursive f
               in  (mergeUnion (free, free'),
@@ -342,27 +340,27 @@ end = struct
     end
 
   fun analyze (syn: S.t, graphs: CF.graph list) =
-    let fun djUnion x = LCPS.FunMap.unionWith #1 x
+    let fun djUnion x = CPS.FunMap.unionWith #1 x
         (* The continuation maps may not be disjoint. *)
         val (fmap, kmap) =
           foldl (fn (CF.Graph { fmap, kmap, ... }, (fm, km)) =>
             (* (print "graph:\n"; *)
-            (*  LCPS.FunMap.appi (fn (k, kont) => *)
+            (*  CPS.FunMap.appi (fn (k, kont) => *)
             (*   app print [LV.lvarName (#2k), "\n"] *)
             (* ) kmap; *)
             (djUnion (fmap, fm), djUnion (kmap, km))
-          ) (LCPS.FunMap.empty, LCPS.FunMap.empty) graphs
-        (* val () = LCPS.FunMap.appi (fn (k, kont) => *)
+          ) (CPS.FunMap.empty, CPS.FunMap.empty) graphs
+        (* val () = CPS.FunMap.appi (fn (k, kont) => *)
         (*   app print [LV.lvarName (#2k), "\n"] *)
         (* ) kmap *)
-        val fvtbl = LCPS.FunTbl.mkTable (S.numFuns syn, Fail "fvtbl")
-        val sntbl = LCPS.FunTbl.mkTable (S.numFuns syn, Fail "sntbl")
-        val top = LCPS.FunMap.lookup (fmap, S.topLevel syn)
+        val fvtbl = CPS.FunTbl.mkTable (S.numFuns syn, Fail "fvtbl")
+        val sntbl = CPS.FunTbl.mkTable (S.numFuns syn, Fail "sntbl")
+        val top = CPS.FunMap.lookup (fmap, S.topLevel syn)
                   handle NotFound => raise NotFound
         val _ = freefix (fvtbl, sntbl, fmap, kmap) 0 LV.Map.empty false top
         (*>DEBUG *)
         val () = S.appF syn (fn f =>
-          let val { fv, lv, sz, fs, ... } = LCPS.FunTbl.lookup fvtbl f
+          let val { fv, lv, sz, fs, ... } = CPS.FunTbl.lookup fvtbl f
                                    handle e => (print (LV.lvarName (#2f)); raise e)
               val nfree = LV.Map.listKeys fv
               val fvref = S.fv syn f
@@ -385,7 +383,7 @@ end = struct
           end
         )
         (*<DEBUG *)
-    in  (LCPS.FunTbl.lookup sntbl, LCPS.FunTbl.lookup fvtbl)
+    in  (CPS.FunTbl.lookup sntbl, CPS.FunTbl.lookup fvtbl)
     end
 
 end (* structure FreeAnalysis *)
