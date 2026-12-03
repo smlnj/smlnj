@@ -178,6 +178,7 @@ C.NUMt{sz=sz}
 	    | typeOfVal (LABEL lab) = typeOf lab
 	    | typeOfVal (NUM{ty, ...}) = CPS.NUMt ty
 	    | typeOfVal (ENUM _) = CPS.ENUMt
+	    | typeOfVal (REAL{ty, ...}) = CPS.FLTt ty
 	    | typeOfVal v = error ["gen.typeOfVal: unexpected ", PPCps.value2str v]
 	  val exps = LTbl.mkTable (CPSInfo.numVars info, Fail "exps")
 (*
@@ -194,6 +195,14 @@ C.NUMt{sz=sz}
 	    | genV (NUM{ty={tag=true, ...}, ival}) = mlInt' ival
 	    | genV (NUM{ty={sz, ...}, ival}) = szNum sz ival
 	    | genV (ENUM i) = mlInt'(IntInf.fromInt i)
+	    | genV (v as REAL{ty, rval}) = if RealLit.isZero rval
+                (* Support placeholder value after closure conversion
+                 * TODO: implement general support for real number literals *)
+                then C.PURE {
+                       oper=TP.INT_TO_FLOAT {from=Target.defaultIntSz, to=64},
+                       args=[C.NUM {iv=Int.toLarge 0, sz=Target.defaultIntSz}]
+                     }
+                else error ["gen.genV: unexpected ", PPCps.value2str v]
 	    | genV v = error ["gen.genV: unexepected ", PPCps.value2str v]
 	  val genPureTagged = TaggedArith.pure genV
 	  val genTagged = TaggedArith.trapping genV
