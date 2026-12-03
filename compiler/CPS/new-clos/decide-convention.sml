@@ -11,7 +11,6 @@ local
 
 (* shorthands *)
 structure CF   = ControlFlow
-structure LCPS = LabelledCPS
 structure LV   = LambdaVar
 structure S    = SyntacticInfo
 structure W    = Web
@@ -68,8 +67,8 @@ val GPBogT = CPSUtil.BOGt
 val FPBogT = CPS.FLTt Target.defaultRealSz
 
 datatype ckind
-  = Function of LCPS.function
-  | Callsite of LCPS.label (* label of the APP exp *)
+  = Function of CPS.function
+  | Callsite of CPS.label (* label of the APP exp *)
 
 type scons = ckind cons
 
@@ -94,7 +93,7 @@ val sconsToString = consToString ckindToString
 type constraint = {gp: scons, fp: scons}
 
 fun bodyConstraint (
-  f: LCPS.function,
+  f: CPS.function,
   syn: S.t,
   web: W.ctx,
   default: constraint,
@@ -119,7 +118,7 @@ fun bodyConstraint (
       fun addVals (values, fv) = foldl addVal fv values
       val empty = {gp=LV.Set.empty, fp=LV.Set.empty}
       val sz0   = {gp=0, fp=0}
-      fun addField ((_, value, _), fv) = addVal (value, fv)
+      fun addField ((value, _), fv) = addVal (value, fv)
       fun getFV f =
         let val fv = S.groupFV syn (S.groupOf syn f)
             val (fp, gp) = LV.Set.partition (isFloatTy o (S.typeof syn)) fv
@@ -134,14 +133,14 @@ fun bodyConstraint (
           fp=Int.max (fpSz, LV.Set.numItems fpFV) }
       fun mrgSz ({gp=gpSz1, fp=fpSz1}, {gp=gpSz2, fp=fpSz2}) =
         { gp=Int.max (gpSz1, gpSz2), fp=Int.max(fpSz1, fpSz2) }
-      datatype cexp = datatype LCPS.cexp
+      datatype cexp = datatype CPS.cexp
       fun scan (APP (app as (_, f, args))) =
             let val f  = varOf f
                 val fv = addVals (CPS.VAR f :: args, empty)
                 val cs = case S.typeof syn f of CPS.CNTt _ => [] | _ => [app]
             in  {fv=fv, sz=updSz (fv, {gp=0, fp=0}), cs=cs}
             end
-        | scan (FIX (_, functions, e)) =
+        | scan (FIX (functions, e)) =
             foldl (
               fn (((CPS.CONT | CPS.KNOWN_CONT), _, args, _, body),
                   {fv=fv0, sz=sz0, cs=cs0}) =>
@@ -158,7 +157,7 @@ fun bodyConstraint (
                    in  {fv=fv, sz=sz, cs=cs0}
                    end
             ) (scan e) functions
-        | scan (BRANCH (_, _, args, _, e1, e2)) =
+        | scan (BRANCH (_, args, _, e1, e2)) =
             let val {fv=fv1, sz=sz1, cs=cs1} = scan e1
                 val {fv=fv2, sz=sz2, cs=cs2} = scan e2
                 val fv = addVals (args, mrgFV (fv1, fv2))
@@ -166,7 +165,7 @@ fun bodyConstraint (
                 val cs = cs1 @ cs2
             in  {fv=fv, sz=sz, cs=cs}
             end
-        | scan (SWITCH (_, v, _, exps)) =
+        | scan (SWITCH (v, _, exps)) =
             let val {fv, sz, cs} = foldl (fn (e, {fv=fv0, sz=sz0, cs=cs0}) =>
                   let val {fv, sz, cs} = scan e
                       val fv = mrgFV (fv, fv0)
@@ -179,34 +178,34 @@ fun bodyConstraint (
                 val sz = updSz (fv, sz)
             in  {fv=fv, sz=sz, cs=cs}
             end
-        | scan (RECORD (_, _, fields, v, e)) =
+        | scan (RECORD (_, fields, v, e)) =
             let val {fv, sz, cs} = scan e
                 val fv = foldl addField fv fields
                 val sz = updSz (fv, sz)
             in  {fv=fv, sz=sz, cs=cs}
             end
-        | scan (SELECT (_, _, v, x, _, e)) =
+        | scan (SELECT (_, v, x, _, e)) =
             let val {fv, sz, cs} = scan e
                 val fv = rmvFV (x, addVal (v, fv))
                 val sz = updSz (fv, sz)
             in  {fv=fv, sz=sz, cs=cs}
             end
         | scan (OFFSET _) = raise Fail "offset"
-        | scan (SETTER (_, _, args, e)) =
+        | scan (SETTER (_, args, _, e)) =
             let val {fv, sz, cs} = scan e
                 val fv = addVals (args, fv)
                 val sz = updSz (fv, sz)
             in  {fv=fv, sz=sz, cs=cs}
             end
-        | scan (LOOKER (_, _, args, x, _, e)
-               |ARITH  (_, _, args, x, _, e)
-               |PURE   (_, _, args, x, _, e)) =
+        | scan (LOOKER (_, args, x, _, e)
+               |ARITH  (_, args, x, _, e)
+               |PURE   (_, args, x, _, e)) =
             let val {fv, sz, cs} = scan e
                 val fv = rmvFV (x, addVals (args, fv))
                 val sz = updSz (fv, sz)
             in  {fv=fv, sz=sz, cs=cs}
             end
-        | scan (RCC (_, _, _, _, args, rets, e)) =
+        | scan (RCC (_, _, _, args, rets, e)) =
             let val {fv, sz, cs} = scan e
                 val fv = rmvFVs (map #1 rets, addVals (args, fv))
                 val sz = updSz (fv, sz)
@@ -357,7 +356,7 @@ fun bodyConstraint (
   end
 
 fun callsiteConstraint (
-  call as (label, f, args): LCPS.app,
+  call as (label, f, args): (CPS.label * CPS.value * CPS.value list),
   web: W.ctx,
   default: constraint
 ) : constraint =
@@ -376,25 +375,25 @@ fun callsiteConstraint (
   end
 
 fun solveConstraint (
-  fcons: scons LCPS.FunMap.map,
+  fcons: scons CPS.FunMap.map,
   ccons: scons LV.Map.map,
   maxregs: int
-) : (LCPS.function -> int) * (LCPS.app -> int) =
+) : (CPS.function -> int) * ((CPS.label * CPS.value * CPS.value list) -> int) =
   let exception Underconstrained
-      val ftbl = LCPS.FunTbl.mkTable (LCPS.FunMap.numItems fcons, Underconstrained)
+      val ftbl = CPS.FunTbl.mkTable (CPS.FunMap.numItems fcons, Underconstrained)
       val ctbl = LV.Tbl.mkTable      (LV.Map.numItems ccons, Underconstrained)
 
       fun initasgn _ = maxregs
-      fun asgn (Function f) = (LCPS.FunTbl.lookup ftbl f handle e => (
+      fun asgn (Function f) = (CPS.FunTbl.lookup ftbl f handle e => (
             print ("need constraint for " ^ LV.lvarName (#2f) ^ "\n"); raise e))
         | asgn (Callsite label) = (LV.Tbl.lookup ctbl label handle e => (
             print ("need constraint for cs" ^ LV.lvarName label ^ "\n"); raise e))
 
-      val insertF = LCPS.FunTbl.insert ftbl
+      val insertF = CPS.FunTbl.insert ftbl
       val insertC = LV.Tbl.insert ctbl
 
       fun initialize () = (
-        LCPS.FunMap.appi (fn (f, cons) =>
+        CPS.FunMap.appi (fn (f, cons) =>
           insertF (f, evaluate initasgn cons)
         ) fcons;
         LV.Map.appi (fn (label, cons) =>
@@ -403,8 +402,8 @@ fun solveConstraint (
       )
 
       fun update () =
-        let val changed = LCPS.FunMap.foldli (fn (f, cons, changed) =>
-              let val old = LCPS.FunTbl.lookup ftbl f handle e => raise e
+        let val changed = CPS.FunMap.foldli (fn (f, cons, changed) =>
+              let val old = CPS.FunTbl.lookup ftbl f handle e => raise e
                   (* val () = print ("updating " ^ LV.lvarName (#2f) ^ "\n") *)
                   (* val () = print ("  " ^ sconsToString cons ^ "\n") *)
                   val new = evaluate asgn cons
@@ -443,7 +442,7 @@ fun solveConstraint (
       (*>DEBUG *)
       (* val () = app print ["constraints finished in ", Int.toString niters, " iterations\n"] *)
       (* val () = ( *)
-      (*   LCPS.FunTbl.appi (fn (f, i) => *)
+      (*   CPS.FunTbl.appi (fn (f, i) => *)
       (*     app print [LV.lvarName (#2 f), ": ", Int.toString i, "\n"] *)
       (*   ) ftbl; *)
       (*   LV.Tbl.appi (fn (label, i) => *)
@@ -460,7 +459,7 @@ fun webConstraint (
   web: W.ctx,
   minimum: int,
   default: int,
-  soln: LCPS.app -> int
+  soln: (CPS.label * CPS.value * CPS.value list) -> int
 ): W.t -> int =
   let fun isCNTt (CPS.CNTt _) = true
         | isCNTt _ = false
@@ -529,7 +528,7 @@ fun webDemand (
   gpconstr: W.t -> int,
   fpconstr: W.t -> int
 ): {gp: W.t -> int, fp: W.t -> int} =
-  let type item = {f: LCPS.function, gp: LV.Set.set, webs: W.Set.set, fp: LV.Set.set}
+  let type item = {f: CPS.function, gp: LV.Set.set, webs: W.Set.set, fp: LV.Set.set}
       val emptyM = W.Map.empty
       fun getFV f : item =
         let val fv = S.fv syn f
@@ -725,10 +724,10 @@ end = struct
        | {kind=W.User, ... } => stdfun
        | {kind=W.Cont, ... } => stdcnt
 
-  fun mkfmap (graphs: CF.graph list): CF.function LCPS.FunMap.map =
-    let fun union x = LCPS.FunMap.unionWith #1 x
+  fun mkfmap (graphs: CF.graph list): CF.function CPS.FunMap.map =
+    let fun union x = CPS.FunMap.unionWith #1 x
     in  foldl (fn (CF.Graph { fmap, ... }, fm) => union (fmap, fm))
-              LCPS.FunMap.empty graphs
+              CPS.FunMap.empty graphs
     end
 
   fun decide (syn: S.t, web: W.ctx, graphs: CF.graph list) : t =
@@ -738,13 +737,13 @@ end = struct
           case #1 f
             of (CPS.CONT|CPS.KNOWN_CONT) => (fGPCons, fFPCons)
              | _ =>
-                let val func = LCPS.FunMap.lookup (fmap, f)
+                let val func = CPS.FunMap.lookup (fmap, f)
                     val { gp, fp } =
                       bodyConstraint (func, syn, web, default, maxgpregs, maxfpregs)
-                in  (LCPS.FunMap.insert (fGPCons, f, gp),
-                     LCPS.FunMap.insert (fFPCons, f, fp))
+                in  (CPS.FunMap.insert (fGPCons, f, gp),
+                     CPS.FunMap.insert (fFPCons, f, fp))
                 end
-        ) (LCPS.FunMap.empty, LCPS.FunMap.empty)
+        ) (CPS.FunMap.empty, CPS.FunMap.empty)
         val (cGPCons, cFPCons) =
           S.foldApp syn (fn (call as (label, f, _), (cGPCons, cFPCons)) =>
             case S.typeof syn (varOf f)

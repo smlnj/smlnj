@@ -12,7 +12,6 @@ local
 
 (* synonyms *)
 structure LV   = LambdaVar
-structure LCPS = LabelledCPS
 structure LM   = LV.Map
 structure LS   = LV.Set
 structure D    = ClosureDecision
@@ -26,21 +25,21 @@ structure WC   = WebConvention
 structure IS   = IntRedBlackSet
 structure W    = Web
 
-type parent = { entries: LCPS.FunSet.set, links: ES.set }
+type parent = { entries: CPS.FunSet.set, links: ES.set }
 
-fun addEntry (f: LCPS.function, {entries, links}: parent): parent =
-  { entries=LCPS.FunSet.add (entries, f), links=links }
+fun addEntry (f: CPS.function, {entries, links}: parent): parent =
+  { entries=CPS.FunSet.add (entries, f), links=links }
 
 fun addLink (e: D.EnvID.t, {entries, links}: parent): parent =
   { entries=entries, links=ES.add (links, e) }
 
-fun singleEntry (f: LCPS.function): parent =
-  { entries=LCPS.FunSet.singleton f, links=ES.empty }
+fun singleEntry (f: CPS.function): parent =
+  { entries=CPS.FunSet.singleton f, links=ES.empty }
 
 fun singleLink (e: D.EnvID.t): parent =
-  { entries=LCPS.FunSet.empty, links=ES.singleton e }
+  { entries=CPS.FunSet.empty, links=ES.singleton e }
 
-fun insertEntry (f: LCPS.function, e: D.EnvID.t, census: parent EM.map)
+fun insertEntry (f: CPS.function, e: D.EnvID.t, census: parent EM.map)
   : parent EM.map =
   case EM.find (census, e)
     of SOME parent => EM.insert (census, e, addEntry (f, parent))
@@ -62,12 +61,12 @@ val commaSep = (fn x => String.concatWithMap "," x)
 fun sayES (es: ES.set) =
   say' ["[", commaSep D.EnvID.toString (ES.toList es), "]"]
 
-fun fstr ((fk, name, _, _, _): LCPS.function) =
-  concat ["(", PPLCps.fkToString fk, ")", LV.lvarName name]
+fun fstr ((fk, name, _, _, _): CPS.function) =
+  concat ["(", PPCps.fkToString fk, ")", LV.lvarName name]
 
 fun sayParent ({entries, links}: parent) =
   say' [
-    "e=[", commaSep fstr (LCPS.FunSet.toList entries), "] ",
+    "e=[", commaSep fstr (CPS.FunSet.toList entries), "] ",
     "l=[", commaSep D.EnvID.toString (ES.toList links), "]"
   ]
 
@@ -102,13 +101,13 @@ fun getUsage (repr: D.repr, heap: D.heap): parent EM.map =
                     (ES.add (visited, e'), insertLink (e, e', census))
                     (slots (EM.lookup (heap, e')))
         | scanLinkSlot e (_, acc) = acc
-  in  #2 (LCPS.FunMap.foldli scanClosure (ES.empty, EM.empty) repr)
+  in  #2 (CPS.FunMap.foldli scanClosure (ES.empty, EM.empty) repr)
   end
 
 fun findUnderused (usage: parent EM.map): ES.set =
   let val small = 1
       fun isUnderused { entries, links } =
-        LCPS.FunSet.isEmpty entries andalso ES.numItems links <= small
+        CPS.FunSet.isEmpty entries andalso ES.numItems links <= small
       fun collect (e, usage, set) =
         if isUnderused usage then ES.add (set, e) else set
   in  EM.foldli collect ES.empty usage
@@ -158,7 +157,7 @@ fun embedUnderused (heap, usage: parent EM.map, underused: ES.set): D.heap =
   end
 
 fun removeAllo (allo, underused) =
-  Group.Map.map (List.filter (fn e => not (ES.member (underused, e)))) allo
+  S.Group.Map.map (List.filter (fn e => not (ES.member (underused, e)))) allo
 
 fun flattenUnderusedLink (repr, allo, heap) =
   let val usage = getUsage (repr, heap)
@@ -181,9 +180,9 @@ fun countfree (D.Closure { code, env }) =
      | D.Flat slots => scannull (slots, 0, 0)
      | D.FlatAny _ => raise Fail "flat-any"
 
-fun commonfree (repr: D.repr, fs: LCPS.FunSet.set) =
-  LCPS.FunSet.foldl (fn (f, (ngp, nfp)) =>
-    let val (ngp', nfp') = countfree (LCPS.FunMap.lookup (repr, f))
+fun commonfree (repr: D.repr, fs: CPS.FunSet.set) =
+  CPS.FunSet.foldl (fn (f, (ngp, nfp)) =>
+    let val (ngp', nfp') = countfree (CPS.FunMap.lookup (repr, f))
     in  (Int.min (ngp, ngp'), Int.min (nfp, nfp'))
     end
   ) (100000, 100000) fs
@@ -281,14 +280,14 @@ fun shrinkWeb (_, w: W.t, (repr, heap)) =
       fun maxuse defs =
         let val fst = Vector.sub (defs, 0)
             fun used f =
-              let val D.Closure { env, ... } = LCPS.FunMap.lookup (repr, f)
+              let val D.Closure { env, ... } = CPS.FunMap.lookup (repr, f)
               in  usedSpread env
               end
             val max = Vector.foldl (fn (f, cnt) =>
                 mergeCounts (used f, cnt)
               ) (used fst) defs
             val tot =
-              totalSpread ((fn D.Closure {env, ... } => env) (LCPS.FunMap.lookup (repr, fst)))
+              totalSpread ((fn D.Closure {env, ... } => env) (CPS.FunMap.lookup (repr, fst)))
         in  case (max, tot)
               of (NONE, NONE) => NONE
                | (SOME max, SOME tot) => SOME (max, tot)
@@ -296,7 +295,7 @@ fun shrinkWeb (_, w: W.t, (repr, heap)) =
         end
       (* fun shrink (oldGP, oldFP, newGP, newFP) = *)
       (*   let val repr = Vector.foldl (fn (f, repr) => *)
-      (*           LCPS.FunMap.insert (repr, f, shrinkRepr (repr, newGP, newFP)) *)
+      (*           CPS.FunMap.insert (repr, f, shrinkRepr (repr, newGP, newFP)) *)
       (*         ) repr defs *)
       (*       val uses = LS.fromList (Vector.toList uses) *)
       (*   in  ... *)
