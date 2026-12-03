@@ -37,6 +37,7 @@ functor CPSCompFn (MachSpec : MACH_SPEC) : CPS_COMP = struct
     structure CPSTrans = CPSTransFn (MachSpec)
     structure CPSopt = CPSopt (MachSpec)
     structure Closure = Closure (MachSpec)
+    structure NewClosure = NewClosure (MachSpec)
     structure Spill = SpillFn (MachSpec)
 
     structure CPStoCFG = CPStoCFGFn (MachSpec)
@@ -48,11 +49,14 @@ functor CPSCompFn (MachSpec : MACH_SPEC) : CPS_COMP = struct
 
     fun phase x = Stats.doPhase (Stats.makePhase x)
 
+    fun closeCPS cps =
+      (if !Control.CL.enable then NewClosure.closeCPS else Closure.closeCPS) cps
+
     val convert   = phase "CPS 060 convert" Convert.convert
     val cpstrans  = phase "CPS 065 cpstrans" CPSTrans.translate
     val cpsopt    = phase "CPS 070 cpsopt" CPSopt.reduce
     val litsplit  = phase "CPS 075 litsplit" Literals.split
-    val closure   = phase "CPS 080 closure"  Closure.closeCPS
+    val closure   = phase "CPS 080 closure"  closeCPS
     val globalfix = phase "CPS 090 globalfix" GlobalFix.globalfix
     val spill     = phase "CPS 100 spill" Spill.spill
     val cluster   = phase "CPS 110 clusters" Cluster.cluster
