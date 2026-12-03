@@ -183,18 +183,20 @@ structure LiteralBytecode : sig
                 else let
                   (* the assignment of pseudo-slots to slots *)
                   val assign = Array.tabulate (Tbl.numItems tbl, Fn.id)
-                  (* construct the initial worklist, ordered by the position of
-                   * each pseudo-slot's SAVE.
+                  (* the live intervals of the pseudo-slots, in pseudo-slot order *)
+                  val intervals = List.tabulate(nPseudoSlots, fn i => let
+                        val {first, last, ty} = lookup i
+                        in
+                          {first=first, last=last, id=i}
+                        end)
+                  (* the initial worklist: the intervals ordered by the position
+                   * of each pseudo-slot's SAVE.
                    *)
                   val wl = ListMergeSort.sort
                         (fn ({first=a, ...} : {first : int, last : int ref, id : int},
                              {first=b, ...} : {first : int, last : int ref, id : int}) =>
                            a > b)
-                        (List.tabulate(nPseudoSlots, fn i => let
-                          val {first, last, ty} = lookup i
-                          in
-                            {first=first, last=last, id=i}
-                          end))
+                        intervals
                   (* insert an interval into the active list, which is ordered
                    * by inceasing `last` fields.
                    *)
