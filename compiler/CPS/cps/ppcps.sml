@@ -12,6 +12,8 @@ signature PPCPS =
     val vpathToString : CPS.value * CPS.accesspath -> string
 
     val rkToString : CPS.record_kind -> string
+    val fkToString : CPS.fun_kind -> string
+    val cexpToString : CPS.cexp -> string
 
     val printcps : (CPS.function * Lty.lty LambdaVar.Tbl.hash_table) -> unit
     val printcps0: CPS.function -> unit
@@ -177,6 +179,15 @@ structure PPCps : PPCPS =
 	    String.concat(value2str v :: toList p)
 	  end
 
+    fun fkToString CONT = "std_cont"
+      | fkToString KNOWN = "known"
+      | fkToString KNOWN_REC = "known_rec"
+      | fkToString KNOWN_CHECK = "known_chk"
+      | fkToString KNOWN_TAIL = "known_tail"
+      | fkToString KNOWN_CONT = "known_cont"
+      | fkToString ESCAPE = "std"
+      | fkToString NO_INLINE_INTO = "noinline"
+
     fun show0 say = let
 	  fun sayc (#"\n") = say "\\n"
 	    | sayc c = say(String.str c)
@@ -285,16 +296,7 @@ structure PPCps : PPCPS =
 	    | sayparam (v::vl,ct::cl) = (sayv v; sayt ct; say ","; sayparam(vl,cl))
 	    | sayparam _ = ErrorMsg.impossible "sayparam in ppcps.sml 3435"
 	  in
-	    case fk
-	     of CONT => say "std_cont "
-	      | KNOWN => say "known "
-	      | KNOWN_REC => say "known_rec "
-	      | KNOWN_CHECK => say "known_chk "
-	      | KNOWN_TAIL => say "known_tail "
-	      | KNOWN_CONT => say "known_cont "
-	      | ESCAPE => say "std "
-	      | NO_INLINE_INTO => ()
-	    (* end case *);
+            say (fkToString fk); say " ";
 	    say(LV.lvarName f); say "("; sayparam(vl,cl); say ") =\n";
 	    show0 say 3 e
 	  end
@@ -306,5 +308,13 @@ structure PPCps : PPCPS =
     fun printcps0 f = printcps(f,nulltable)
 
     fun prcps(ce) = show0 (Control.Print.say) 1 ce
+
+    fun cexpToString ce = let
+          val parts = ref []
+          fun say s = parts := s :: !parts
+          in
+            show0 say 1 ce;
+            String.concat (List.rev (!parts))
+          end
 
   end (* structure PPCps *)
