@@ -171,21 +171,30 @@ structure LiteralBytecode : sig
           val (nInstrs, maxDepth) = pass1 (0, code, [], 0, 0)
           (* the number of pseudo-slots used in the program *)
           val nPseudoSlots = Tbl.numItems tbl
-          (* do slot assignment for the SAVE/LOAD instructions; we assume that
-           * pseudo-slots are assigned starting at 0 in increasing order (i.e.,
-           * slot 0 is stored to before slot 1.
+          (* do slot assignment for the SAVE/LOAD instructions.  The pseudo-slots
+           * are not numbered in the order of their SAVE instructions: `Literals`
+           * numbers a shared record before the shared literals nested inside it,
+           * whose SAVEs come first.  The linear-scan allocator below needs its
+           * worklist in the order of the SAVEs, so we sort it by `first`;
+           * otherwise a slot can be reused while its value is still live.
            *)
           val (code, maxSaved) = if nPseudoSlots <= 1
                 then (code, nPseudoSlots)
                 else let
                   (* the assignment of pseudo-slots to slots *)
                   val assign = Array.tabulate (Tbl.numItems tbl, Fn.id)
-                  (* construct the initial worklist *)
-                  val wl = List.tabulate(nPseudoSlots, fn i => let
-                        val {first, last, ty} = lookup i
-                        in
-                          {first=first, last=last, id=i}
-                        end)
+                  (* construct the initial worklist, ordered by the position of
+                   * each pseudo-slot's SAVE.
+                   *)
+                  val wl = ListMergeSort.sort
+                        (fn ({first=a, ...} : {first : int, last : int ref, id : int},
+                             {first=b, ...} : {first : int, last : int ref, id : int}) =>
+                           a > b)
+                        (List.tabulate(nPseudoSlots, fn i => let
+                          val {first, last, ty} = lookup i
+                          in
+                            {first=first, last=last, id=i}
+                          end))
                   (* insert an interval into the active list, which is ordered
                    * by inceasing `last` fields.
                    *)
