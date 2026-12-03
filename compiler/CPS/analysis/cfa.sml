@@ -62,7 +62,6 @@ structure CFA :> CFA = struct
     datatype t = Function  of CPS.function
                | Record    of int * lvar
                | RecordAny of int
-               | Mutable   of lvar
                | Value     of CPS.cty (* TODO: flatten *)
 
     val hash : t -> word
@@ -75,13 +74,11 @@ structure CFA :> CFA = struct
     datatype t = Function  of CPS.function
                | Record    of int * lvar
                | RecordAny of int
-               | Mutable   of lvar
                | Value     of CPS.cty
 
     fun hash v =
       let val funtag = 0w0
           val rectag = 0w1
-          val muttag = 0w2
           val valtag = 0w3
           val rcatag = 0w4
           val hashvar = Word.fromInt o LV.toId
@@ -95,7 +92,6 @@ structure CFA :> CFA = struct
             of Function f => hashCombine (funtag, hashvar (#2 f))
              | Record (i, v) => hashCombine (Word.fromInt i + 0w4, hashvar v)
              | RecordAny i => hashMix (Word.fromInt i + 0w8)
-             | Mutable v => hashCombine (muttag, hashvar v)
              | Value ty => hashCombine (valtag, hashTy ty)
       end
 
@@ -103,7 +99,6 @@ structure CFA :> CFA = struct
       | same (Record (i1, v1), Record (i2, v2)) =
           i1 = i2 andalso LV.same (v1, v2)
       | same (RecordAny i1, RecordAny i2) = i1 = i2
-      | same (Mutable v1, Mutable v2) = LV.same (v1, v2)
       | same (Value ty1, Value ty2) =
           (case (ty1, ty2) (* Do we only care about the first level? *)
              of (CPS.NUMt _, CPS.NUMt _) => true
@@ -128,9 +123,6 @@ structure CFA :> CFA = struct
       | compare (RecordAny i1, RecordAny i2) = Int.compare (i1, i2)
       | compare (RecordAny _, _) = GREATER
       | compare (_, RecordAny _) = LESS
-      | compare (Mutable v1, Mutable v2) = LV.compare (v1, v2)
-      | compare (Mutable _, _) = GREATER
-      | compare (_, Mutable _) = LESS
       | compare (Value ty1, Value ty2) =
           (case (ty1, ty2)
              of (CPS.NUMt _, CPS.NUMt _) => EQUAL
@@ -155,7 +147,6 @@ structure CFA :> CFA = struct
           concat ["{.", Int.toString i, " = ", LV.lvarName v, "} [R]"]
       | toString (RecordAny i) =
           concat ["{.", Int.toString i, " = Any } [R]"]
-      | toString (Mutable v) = concat [LV.lvarName v, "[REF]"]
       | toString (Value cty) = CPSUtil.ctyToString cty
 
     structure Set = RedBlackSetFn(struct
@@ -328,7 +319,6 @@ structure CFA :> CFA = struct
     val mk : int -> t
     val add            : t -> Fact.t -> bool
     val member         : t -> Fact.t -> bool
-    val hasMutFlowTo   : t -> lvar -> bool
     val merge          : t -> lvar * lvar -> (Value.t -> unit) -> unit
     val forallValuesOf : t -> lvar -> (Value.t -> unit) -> unit
     val transitivity   : t -> Value.t * lvar -> (Fact.t -> unit) -> unit
@@ -397,11 +387,6 @@ structure CFA :> CFA = struct
        | --/ v =>
            LVS.member (sink, v)
 
-    fun hasMutFlowTo ({store, ...}: t) x =
-      (case LVT.find store x
-         of SOME set => VS.exists (fn Mutable _ => true | _ => false) set
-          | NONE     => false)
-
     fun forallValuesOf ({store, ...}: t) v f =
       (case LVT.find store v
          of SOME set => VS.app f set
@@ -441,7 +426,6 @@ structure CFA :> CFA = struct
                         {known=f::known, unknown=unknown}
                     | collect (Record _, acc) = acc
                     | collect (RecordAny _, acc) = acc
-                    | collect (Mutable _, acc) = acc
                     | collect (Value (CPS.FUNt | CPS.CNTt _ | CPS.PTRt _),
                                {known, unknown}) =
                         {known=known, unknown=true}
@@ -488,7 +472,6 @@ structure CFA :> CFA = struct
             let fun v (Function _, ls) = 0 :: ls
                   | v (Record _, ls) = 1 :: ls
                   | v (RecordAny _, ls) = 4 :: ls
-                  | v (Mutable _, ls) = 2 :: ls
                   | v (Value _, ls) = 3 :: ls
                 fun v (fact as Record _, ls) = Word.toInt (Value.hash fact mod 0w16) :: ls
                   | v (_, ls) = ls
@@ -581,7 +564,6 @@ structure CFA :> CFA = struct
     val forallUsesOf   : ctx -> lvar -> (CPS.cexp -> unit) -> unit
     val transitivity   : ctx -> Value.t * lvar -> unit
     val member : ctx -> Fact.t -> bool
-    val hasMutFlowTo : ctx -> lvar -> bool
     val result : ctx -> result
     (* val summary : ctx -> unit *)
   end = struct
@@ -630,8 +612,6 @@ structure CFA :> CFA = struct
 
     fun member ({facts, ...}: ctx) f = FactSet.member facts f
 
-    fun hasMutFlowTo ({facts, ...}: ctx) x = FactSet.hasMutFlowTo facts x
-
     fun member' ctx f = Profiler.profile Profiler.member (member ctx) f
 
     fun dump {todo, facts, syn=_} =
@@ -669,15 +649,6 @@ structure CFA :> CFA = struct
   (*   | access (addr, value, CPS.SELp _) = *)
   (*       raise Fail "no select in accesspath before closure conversion" *)
 
-  fun oneArg [x] = x
-    | oneArg _   = raise Impossible "expected only one arg"
-
-  fun twoArgs [x, y] = (x, y)
-    | twoArgs _      = raise Impossible "expected two args"
-
-  fun threeArgs [x, y, z] = (x, y, z)
-    | threeArgs _         = raise Impossible "expected three args"
-
   fun varOf (CPS.VAR v) = v
     | varOf _           = raise Impossible "expected var"
 
@@ -689,6 +660,11 @@ structure CFA :> CFA = struct
     | fromType (v, CPS.NUMt { tag=true, ... })  = NONE
     | fromType (v, CPS.FLTt _) = NONE
     | fromType (v, ty) = SOME (Value ty --> v)
+
+  (* Only content reads that can carry functions need an unknown value. *)
+  fun fromRead (v, ty as (CPS.FUNt|CPS.CNTt _|CPS.PTRt _)) =
+        SOME (Value ty --> v)
+    | fromRead _ = NONE
 
   fun fieldOf (fields : (CPS.value * CPS.accesspath) list, v) : int * lvar =
     let fun check (CPS.VAR w, CPS.OFFp 0) = LV.same (v, w)
@@ -707,8 +683,7 @@ structure CFA :> CFA = struct
         | add' NONE = ()
       fun walkB (f as (kind, name, args, tys, body)) =
             (add (Function f --> name); walk body)
-      and walk (RECORD (CPS.RK_VECTOR, values, dest, cexp)) = walk cexp
-        | walk (RECORD (_, values, dest, cexp)) = walk cexp
+      and walk (RECORD (_, values, dest, cexp)) = walk cexp
         | walk (SELECT (_, _, _, _, cexp)) = walk cexp
         | walk (OFFSET _) = offset ()
         | walk (APP _) = ()
@@ -722,22 +697,14 @@ structure CFA :> CFA = struct
             (add' (fromType (dest, cty)); walk cexp)
         | walk (LOOKER (CPS.P.GETHDLR, _, dest, _, cexp)) =
             (add (Value CPS.FUNt --> dest); walk cexp)
+        | walk (LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, dest, ty, cexp)) =
+            (add' (fromRead (dest, ty)); walk cexp)
         | walk (LOOKER (_, _, _, _, cexp)) = walk cexp
         | walk (ARITH (_, _, dest, ty, cexp)) =
             (add (Value ty --> dest); walk cexp)
-        | walk (PURE (CPS.P.MAKEREF, values, dest, _, cexp)) =
-            (* Initialize makeref flows lazily. This makes the analysis a lot
-             * faster while sacrificing a little precision. Having a flow for
-             * this value means that the records that encapsulate it must keep
-             * track of it. Since most refs are not functions, it is wasteful to
-             * eagerly initialize it. *)
-            walk cexp
-        | walk (PURE (CPS.P.NEWARRAY0, _, dest, _, cexp)) =
-            (add (Mutable dest --> dest); walk cexp)
-        | walk (PURE (CPS.P.MKSPECIAL, values, dest, _, cexp)) =
-            let val (_, v) = twoArgs values
-            in  add (Mutable dest --> dest); add' (flowValue (v, dest)); walk cexp
-            end
+        | walk (PURE ((CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT),
+                      _, dest, ty, cexp)) =
+            (add' (fromRead (dest, ty)); walk cexp)
         | walk (PURE (_, _, _, _, cexp)) = walk cexp
         | walk (RCC (_, _, _, _, results, cexp)) =
             (app (add' o fromType) results; walk cexp)
@@ -754,8 +721,12 @@ structure CFA :> CFA = struct
       val forallUsesOf = Context.forallUsesOf ctx
       val transitivity = Context.transitivity ctx
       val member = Context.member ctx
-      val hasMutFlowTo = Context.hasMutFlowTo ctx
       val merge = Context.merge ctx
+
+      (* A store may mention x as its container rather than its payload. *)
+      fun sink (CPS.VAR v, x) =
+            if LV.same (v, x) then add (--/ x) else ()
+        | sink _ = ()
 
       fun propagate (/-- (function as (kind, name, args, tys, body))) =
             ((ListPair.appEq (add' o fromType) (args, tys))
@@ -799,54 +770,28 @@ structure CFA :> CFA = struct
             forallUsesOf x
               (fn SELECT (i, _, dest, ty, _) =>
                     if i = i' then add' (fromType (dest, ty)) else ()
+                | RECORD (CPS.RK_VECTOR, _, _, _) => ()
                 | RECORD (_, fields, dest, _) =>
                     add (RecordAny (#1 (fieldOf (fields, x))) --> dest)
                 | _ => ())
-        | propagateValue (Mutable r, x) =
-            forallUsesOf x
-              (* TODO: ignore unboxed assign, handle update *)
-              (fn SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN|CPS.P.SETSPECIAL), args, _, _) =>
-                    let val (_, rhs) = twoArgs args
-                    in  add' (flowValue (rhs, r))
-                    end
-                | SETTER ((CPS.P.UNBOXEDUPDATE|CPS.P.UPDATE), args, _, _) =>
-                    let val (_, _, rhs) = threeArgs args
-                    in  add' (flowValue (rhs, r))
-                    end
-                | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT|CPS.P.GETSPECIAL), _, dest, _, _) =>
-                    add (r >-> dest)
-                | cexp => record (cexp, x))
         | propagateValue (Value ty, x) =
             forallUsesOf x
               (fn SELECT (_, value, dest, ty, _) =>
                     add' (fromType (dest, ty))
                 | APP (_, f, args) =>
                     () (* Uniform value cannot be used as a function *)
+                | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, _, _, _) => ()
                 | LOOKER (_, _, dest, ty, _) =>
                     add' (fromType (dest, ty))
 
-                (* If a cell contains an unknown value, i.e., makeref(x),
-                 * we don't need to create a cell unless x can contain a
-                 * function. That is, x has type FUNt, CNTt, or PTRt. The
-                 * former two cases has been handled by the above, so we
-                 * just need to handle the case of PTRt. *)
-
+                | RECORD (CPS.RK_VECTOR, _, _, _) => ()
                 | RECORD (_, fields, dest, _) =>
                     add (RecordAny (#1 (fieldOf (fields, x))) --> dest)
-                | PURE   (_, _, dest, ty, _) =>
+                | PURE ((CPS.P.MAKEREF|CPS.P.MKSPECIAL|CPS.P.NEWARRAY0|
+                         CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT), _, _, _, _) =>
+                    ()
+                | PURE (_, _, dest, ty, _) =>
                     add' (fromType (dest, ty))
-
-                (* When an unknown value becomes the target of a setter, the
-                 * "settee" is escaping. *)
-
-                | SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN|CPS.P.SETSPECIAL), args, _, _) =>
-                    let val (_, rhs) = twoArgs args
-                    in  case rhs of CPS.VAR v => add (--/ v) | _ => ()
-                    end
-                | SETTER ((CPS.P.UNBOXEDUPDATE|CPS.P.UPDATE), args, _, _) =>
-                    let val (_, _, rhs) = threeArgs args
-                    in  case rhs of CPS.VAR v => add (--/ v) | _ => ()
-                    end
 
                 | _ => ())
       and escape (Function f) = add (/-- f)
@@ -854,62 +799,27 @@ structure CFA :> CFA = struct
               if not (member (--/ v)) then
                 (add (--/ v); forallValuesOf v escape)
               else ()
-        | escape (Mutable v) =
-              if not (member (--/ v)) then
-                (add (--/ v);
-                 transitivity (Value CPS.FUNt, v);
-                 forallValuesOf v escape)
-              else ()
         | escape (RecordAny _) = ()
         | escape (Value _) = ()
       and record (cexp, x) =
             (case cexp
-               of RECORD (_, fields, dest, _) =>
+               of RECORD (CPS.RK_VECTOR, fields, _, _) =>
+                    app (fn (v, _) => sink (v, x)) fields
+                | RECORD (_, fields, dest, _) =>
                     add (Record (fieldOf (fields, x)) --> dest)
-                | PURE   (CPS.P.MAKEREF, values, dest, _, _) =>
-                    let val v = oneArg values
-                    in  add (Mutable dest --> dest);
-                        add (x >-> dest)
-                    end
-                | SETTER (CPS.P.ASSIGN, values, label, _) =>
-                    let val (lhs, rhs) = twoArgs values
-                        val lhs = varOf lhs
-                    in  if hasMutFlowTo lhs then
-                          (* If cell being assigned to has a recorded abstract
-                           * value, the Mutable case of propagateValue has
-                           * already handle the flow. *)
-                          ()
-                        else
-                          (* The cell may not have a recorded value because when
-                           * it was constructed, it didn't look like it would
-                           * contain a function. For example, we may have:
-                           *   val x = ref (NONE : 'a -> 'b option)
-                           *   x >-> y >-> z
-                           *   z := SOME f
-                           * When x is constructed, it looks like `ref(0) -> x`.
-                           * As an optimization, the initializer does not track
-                           * x since vast majority of the time, the refcell is
-                           * just an integer. But now, we have something else
-                           * assigned to such a refcell and we have no choice
-                           * but to escape it.
-                           *
-                           * Remedial measures:
-                           * 1. We can give it a second chance by looking at the
-                           * binding site of `x`. If `x` is syntactically bound
-                           * to a ref cell, we are in luck.
-                           * 2. We can keep track of a reverse map of the
-                           * propagations, e.g. x >-> y >-> z, and check if any
-                           * of the upstream variables is bound to a ref cell.
-                           * 3. Have types in CPS that tell us what can and what
-                           * cannot contain a function.
-                           * *)
-                          forallValuesOf x escape
-                    end
-                | PURE   (CPS.P.CAST, values, dest, _, _) =>
-                    (add (x >-> dest))
-                | _ => (* These are all constructors by which a function can end
-                        * up in a data structure *)
-                    ())
+                | PURE (CPS.P.MAKEREF, [v], _, _, _) => sink (v, x)
+                | PURE (CPS.P.MKSPECIAL, [_, v], _, _, _) => sink (v, x)
+                | SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN), [_, v], _, _) =>
+                    sink (v, x)
+                | SETTER ((CPS.P.UPDATE|CPS.P.UNBOXEDUPDATE),
+                          [_, _, v], _, _) =>
+                    sink (v, x)
+                | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), v::_, _, _, _) =>
+                    sink (v, x)
+                | PURE ((CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT|CPS.P.GETSEQDATA),
+                        v::_, _, _, _) => sink (v, x)
+                | PURE (CPS.P.CAST, _, dest, _, _) => add (x >-> dest)
+                | _ => ())
       fun dump n = (print ("\r" ^ Int.toString n))
       fun dump _ = ()
       fun loop n =
