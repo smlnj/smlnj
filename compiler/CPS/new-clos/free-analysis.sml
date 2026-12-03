@@ -30,7 +30,9 @@ structure FreeAnalysis :> sig
     fs : CPS.function list, (* direct inner functions defined in the hot path *)
     fr : bool (* is called frequently *)
   }
-  val analyze : S.t * CF.graph list -> (CPS.function -> sn) * (CPS.function -> fvinfo)
+  val classify : CPS.function -> CPS.function
+  val analyze : S.t * CF.graph list
+    -> (CPS.function -> sn) * (CPS.function -> fvinfo) * (CPS.function -> bool)
 end = struct
 
   (* stage number *)
@@ -45,6 +47,139 @@ end = struct
   }
   type fvtbl = fvinfo CPS.FunTbl.hash_table
   type sntbl = sn CPS.FunTbl.hash_table
+
+  fun classify (cps: CPS.function): CPS.function =
+    let fun merge ((esc1, rec1, fv1), (esc2, rec2, fv2)) =
+          (LS.union (esc1, esc2), LS.union (rec1, rec2), LS.union (fv1, fv2))
+        fun unbind (names, (escaping, recursive, free)) =
+          (escaping, recursive, LS.subtractList (free, names))
+        fun reachable (bindings, live) =
+          let val next = foldl (fn (((_, name, _, _, _), (_, _, free)), acc) =>
+                if LS.member (live, name) then LS.union (acc, free) else acc
+              ) live bindings
+          in  if LS.equal (live, next)
+                then live
+                else reachable (bindings, next)
+          end
+        fun uses (active, escaping, values) =
+          let val names = LS.fromList (List.mapPartial
+                (fn CPS.VAR v => SOME v | _ => NONE) values)
+          in  (if escaping then names else LS.empty,
+               LS.intersection (active, names), names)
+          end
+        fun funkind (escaping, (CPS.CONT, name, _, _, _)) =
+              if LS.member (escaping, name)
+                then CPS.CONT
+                else CPS.KNOWN_CONT
+          | funkind (escaping, (_, name, _, CPS.CNTt _ :: _, _)) =
+              if LS.member (escaping, name)
+                then CPS.ESCAPE
+                else CPS.KNOWN_REC
+          | funkind (escaping, (_, name, _, _, _)) =
+              if LS.member (escaping, name) then
+                raise Fail "escaping-fun has zero cont, free-analysis.sml"
+              else
+                CPS.KNOWN_TAIL
+        fun function (active, (fk, name, args, tys, body)) =
+          let val (body, info) = walk (LS.add (active, name), body)
+          in  ((fk, name, args, tys, body), unbind (args, info))
+          end
+        and walk (active, CPS.FIX (bindings, body)) =
+              let val (body, info as (_, _, free)) = walk (active, body)
+                  (* Visit all siblings before assigning their kinds. *)
+                  val bindings = map (fn f => function (active, f)) bindings
+                  val live = reachable (bindings, free)
+                  val bindings = List.filter
+                    (fn ((_, name, _, _, _), _) => LS.member (live, name))
+                    bindings
+                  val info as (escaping, recursive, _) =
+                    foldl (fn ((_, info), acc) =>
+                      merge (info, acc)
+                    ) info bindings
+                  val bindings = map (
+                    fn (f as (_, name, args, tys, body), _) =>
+                      (funkind (escaping, f), name, args, tys, body)
+                  ) bindings
+                  val (known, other) =
+                    List.partition (fn (fk, _, _, _, _) =>
+                      fk = CPS.KNOWN_REC
+                    ) bindings
+                  val known =
+                    case known
+                      of [(_, name, args, tys, body)] =>
+                           if LS.member (recursive, name)
+                             then known
+                             else [(CPS.KNOWN, name, args, tys, body)]
+                       | _ => known
+              in  (case known @ other
+                    of [] => body
+                     | bindings => CPS.FIX (bindings, body),
+                   unbind (map #2 bindings, info))
+              end
+          | walk (active, e as CPS.APP (_, f, args)) =
+              (e, merge (uses (active, false, [f]), uses (active, true, args)))
+          | walk (active, CPS.RECORD (rk, fields, v, e)) =
+              let val (e, info) = walk (active, e)
+                  val info = unbind ([v], info)
+              in  (CPS.RECORD (rk, fields, v, e),
+                   merge (uses (active, true, map #1 fields), info))
+              end
+          | walk (active, CPS.SELECT (i, v, w, ty, e)) =
+              let val (e, info) = walk (active, e)
+                  val info = unbind ([w], info)
+              in  (CPS.SELECT (i, v, w, ty, e),
+                   merge (uses (active, false, [v]), info))
+              end
+          | walk (active, CPS.OFFSET (i, v, w, e)) =
+              let val (e, info) = walk (active, e)
+                  val info = unbind ([w], info)
+              in  (CPS.OFFSET (i, v, w, e),
+                   merge (uses (active, false, [v]), info))
+              end
+          | walk (active, CPS.SWITCH (v, label, es)) =
+              let val results = map (fn e => walk (active, e)) es
+                  val info = foldl (fn ((_, info), acc) =>
+                    merge (info, acc)
+                  ) (uses (active, false, [v])) results
+              in  (CPS.SWITCH (v, label, map #1 results), info)
+              end
+          | walk (active, CPS.BRANCH (p, args, label, e1, e2)) =
+              let val (e1, info1) = walk (active, e1)
+                  val (e2, info2) = walk (active, e2)
+              in  (CPS.BRANCH (p, args, label, e1, e2),
+                   merge (uses (active, true, args), merge (info1, info2)))
+              end
+          | walk (active, CPS.SETTER (p, args, label, e)) =
+              let val (e, info) = walk (active, e)
+              in  (CPS.SETTER (p, args, label, e),
+                   merge (uses (active, true, args), info))
+              end
+          | walk (active, CPS.LOOKER (p, args, v, ty, e)) =
+              let val (e, info) = walk (active, e)
+                  val info = unbind ([v], info)
+              in  (CPS.LOOKER (p, args, v, ty, e),
+                   merge (uses (active, true, args), info))
+              end
+          | walk (active, CPS.ARITH (p, args, v, ty, e)) =
+              let val (e, info) = walk (active, e)
+                  val info = unbind ([v], info)
+              in  (CPS.ARITH (p, args, v, ty, e),
+                   merge (uses (active, true, args), info))
+              end
+          | walk (active, CPS.PURE (p, args, v, ty, e)) =
+              let val (e, info) = walk (active, e)
+                  val info = unbind ([v], info)
+              in  (CPS.PURE (p, args, v, ty, e),
+                   merge (uses (active, true, args), info))
+              end
+          | walk (active, CPS.RCC (k, linkage, proto, args, results, e)) =
+              let val (e, info) = walk (active, e)
+                  val info = unbind (map #1 results, info)
+              in  (CPS.RCC (k, linkage, proto, args, results, e),
+                   merge (uses (active, true, args), info))
+              end
+    in  #1 (function (LS.empty, cps))
+    end
 
   (* add a single lvar used at stage n *)
   fun addV (sn: sn) (v: CPS.lvar, l: ltmap): ltmap =
@@ -169,8 +304,8 @@ end = struct
 
   fun freefix
     (ctx as (fvtbl: fvtbl, sntbl: sntbl,
-             fmap: CF.function CPS.FunMap.map,
-             kmap: CF.cont CPS.FunMap.map))
+             fmap: CF.function CPS.FunMap.map, kmap: CF.cont CPS.FunMap.map,
+             mark: ltmap -> unit))
     (sn: sn)
     (free: ltmap)
     (isRecursive: bool)
@@ -200,9 +335,8 @@ end = struct
           if findSN (name, sn, free) <= sn then
             free
           else
-            LV.Map.map (IS.map (fn i => i + 1)) free (* CONSIDER: + offset *)
-        (* val nwl = *)
-        (*   if isClusterEntry then SOME (LS.fromList (LM.listKeys free)) else wl *)
+            (mark free;
+             LV.Map.map (IS.map (fn i => i + 1)) free) (* CONSIDER: + offset *)
         val frequently =
           List.all (fn CF.Stage {recursive, ...} => recursive) callerStages
           andalso not isRecursive
@@ -219,8 +353,8 @@ end = struct
 
   and freecnt
     (ctx as (fvtbl: fvtbl, sntbl: sntbl,
-             fmap: CF.function CPS.FunMap.map,
-             kmap: CF.cont CPS.FunMap.map))
+             fmap: CF.function CPS.FunMap.map, kmap: CF.cont CPS.FunMap.map,
+             mark: ltmap -> unit))
     (sn: sn)
     (free: ltmap)
     (k: CF.cont)
@@ -249,8 +383,8 @@ end = struct
 
   and freevars
     (ctx as (fvtbl: fvtbl, sntbl: sntbl,
-             fmap: CF.function CPS.FunMap.map,
-             kmap: CF.cont CPS.FunMap.map))
+             fmap: CF.function CPS.FunMap.map, kmap: CF.cont CPS.FunMap.map,
+             mark: ltmap -> unit))
     (sn: sn)
     (stage: CF.stage)
     : ltmap * LV.Set.set option * int * int * CPS.function list
@@ -272,26 +406,10 @@ end = struct
             of (CF.Return | CF.TailCall _) =>
                  (LV.Map.empty, NONE, 0, 0, [])
              | CF.Call (_, cont as CF.Cont { cps, ... }) =>
-                 (* (CPS.FunTbl.insert ktbl (cps, cont); *)
-                  (LV.Map.empty, NONE, 0, 0, [])
-                 (* let val (free, wl, gsz, fsz) = freevars ctx (sn + 1) stage *)
-                 (* in  addsn (cps, sn + 1); *)
-                 (*     addEntry (cps, free, wl, gsz, fsz, fvtbl); *)
-                 (*     (free, wl, gsz, fsz) *)
-                 (* end *)
+                 (LV.Map.empty, NONE, 0, 0, [])
              | (CF.Raise (cont as CF.Cont { cps, ... }) |
                 CF.Join (cont as CF.Cont { cps, ... })) =>
-                 (* (CPS.FunTbl.insert ktbl (cps, cont); *)
-                  (LV.Map.empty, NONE, 0, 0, [])
-                 (* let val (free, wl, gsz, fsz) = freevars ctx sn stage *)
-                 (* in  if CPS.FunTbl.inDomain sntbl cps then *)
-                 (*       (free, wl, gsz, fsz) *)
-                 (*     else ( *)
-                 (*       addsn (cps, sn); *)
-                 (*       addEntry (cps, free, wl, gsz, fsz, fvtbl); *)
-                 (*       (free, wl, gsz, fsz) *)
-                 (*     ) *)
-                 (* end *)
+                 (LV.Map.empty, NONE, 0, 0, [])
              | CF.Branch stages =>
                  let val { likely, unlikely } = partBranch stages
                      val (free1, wl1, gsz1, fsz1, fs1) = aggregateU likely
@@ -301,31 +419,23 @@ end = struct
         val free = addSetV (useSet, sn, free)
         val wl = if recursive then mergeWL (wl, SOME useSet) else wl
 
+        (* Inner groups supply uses of outer definitions. Siblings share the
+         * same incoming map, rather than inheriting one another's results. *)
+        fun group (bindings, (free, nwl, gsz, fsz)) =
+          let fun analyze (f as (fk, _, _, _, _)) =
+                if isCont fk then
+                  freecnt ctx sn free (CPS.FunMap.lookup (kmap, f))
+                else
+                  freefix ctx sn free recursive (CPS.FunMap.lookup (fmap, f))
+              fun merge ((free', wl', gsz', fsz'), (free, nwl, gsz, fsz)) =
+                (mergeUnion (free, free'), mergeWL (nwl, wl'),
+                 Int.max (gsz, gsz'), Int.max (fsz, fsz'))
+              val (free, nwl, gsz, fsz) =
+                foldl merge (free, nwl, gsz, fsz) (map analyze bindings)
+          in  (rmvListV (map #2 bindings, free), nwl, gsz, fsz)
+          end
+        val (free, nwl, gsz, fsz) = foldr group (free, NONE, gsz, fsz) fixes
         val fixes = List.concat fixes
-        val (free, nwl, gsz, fsz) =
-          foldl (fn (f as (fk, name, _, _, _), (free, nwl, gsz, fsz)) =>
-            if isCont fk then
-              let val k = CPS.FunMap.lookup (kmap, f)
-                          handle e => (print (LV.lvarName name); raise e)
-                  val (free', wl', gsz', fsz') = freecnt ctx sn free k
-              in  (mergeUnion (free, free'),
-                   mergeWL (nwl, wl'),
-                   Int.max (gsz, gsz'),
-                   Int.max (fsz, fsz'))
-              end
-              (* (free, nwl, gsz, fsz) *)
-            else
-              let val f = CPS.FunMap.lookup (fmap, f)
-                          handle e => raise e
-                  val (free', wl', gsz', fsz') = freefix ctx sn free recursive f
-              in  (mergeUnion (free, free'),
-                   mergeWL (nwl, wl'),
-                   Int.max (gsz, gsz'),
-                   Int.max (fsz, fsz'))
-              end
-          ) (free, NONE, gsz, fsz) fixes
-
-        val free = rmvListV (map #2 fixes, free)
         val free = rmvSetV (defSet, free)
 
         val wl =
@@ -340,25 +450,27 @@ end = struct
     end
 
   fun analyze (syn: S.t, graphs: CF.graph list) =
-    let fun djUnion x = CPS.FunMap.unionWith #1 x
+    let fun union x = CPS.FunMap.unionWith #1 x
         (* The continuation maps may not be disjoint. *)
         val (fmap, kmap) =
           foldl (fn (CF.Graph { fmap, kmap, ... }, (fm, km)) =>
-            (* (print "graph:\n"; *)
-            (*  CPS.FunMap.appi (fn (k, kont) => *)
-            (*   app print [LV.lvarName (#2k), "\n"] *)
-            (* ) kmap; *)
-            (djUnion (fmap, fm), djUnion (kmap, km))
+            (union (fmap, fm), union (kmap, km))
           ) (CPS.FunMap.empty, CPS.FunMap.empty) graphs
-        (* val () = CPS.FunMap.appi (fn (k, kont) => *)
-        (*   app print [LV.lvarName (#2k), "\n"] *)
-        (* ) kmap *)
         val fvtbl = CPS.FunTbl.mkTable (S.numFuns syn, Fail "fvtbl")
         val sntbl = CPS.FunTbl.mkTable (S.numFuns syn, Fail "sntbl")
+        val known = S.foldF syn (fn ((fk, name, _, _, _), known) =>
+          if isKnown fk then LS.add (known, name) else known) LS.empty
+        val ekfuns = ref LS.empty
+        fun mark free = LM.appi (fn (v, _) =>
+          if LS.member (known, v)
+            then ekfuns := LS.add (!ekfuns, v)
+            else ()
+        ) free
         val top = CPS.FunMap.lookup (fmap, S.topLevel syn)
                   handle NotFound => raise NotFound
-        val _ = freefix (fvtbl, sntbl, fmap, kmap) 0 LV.Map.empty false top
-        (*>DEBUG *)
+        val _ =
+          freefix (fvtbl, sntbl, fmap, kmap, mark) 0 LV.Map.empty false top
+        (*>DEBUG
         val () = S.appF syn (fn f =>
           let val { fv, lv, sz, fs, ... } = CPS.FunTbl.lookup fvtbl f
                                    handle e => (print (LV.lvarName (#2f)); raise e)
@@ -382,8 +494,9 @@ end = struct
           in  ()
           end
         )
-        (*<DEBUG *)
-    in  (CPS.FunTbl.lookup sntbl, CPS.FunTbl.lookup fvtbl)
+        <DEBUG *)
+    in  (CPS.FunTbl.lookup sntbl, CPS.FunTbl.lookup fvtbl,
+         fn (_, name, _, _, _) => LS.member (!ekfuns, name))
     end
 
 end (* structure FreeAnalysis *)
