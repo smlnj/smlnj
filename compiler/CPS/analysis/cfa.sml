@@ -779,7 +779,14 @@ structure CFA :> CFA = struct
               (fn SELECT (_, value, dest, ty, _) =>
                     add' (fromType (dest, ty))
                 | APP (_, f, args) =>
-                    () (* Uniform value cannot be used as a function *)
+                    (* Uniform value cannot be used as a function... in a sane
+                     * type system. What could happen here is a (Value PTRt) may
+                     * be produced, e.g. by deref(x) -> x [PTRt], and flow to a
+                     * variable with a function type _without a cast_. So we
+                     * must handle this case as well. *)
+                    if LV.same (x, varOf f) then
+                      List.app (fn (CPS.VAR v) => add (--/ v) | _ => ()) args
+                    else ()
                 | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, _, _, _) => ()
                 | LOOKER (_, _, dest, ty, _) =>
                     add' (fromType (dest, ty))
