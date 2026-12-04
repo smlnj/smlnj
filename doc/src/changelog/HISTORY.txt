@@ -102,7 +102,21 @@ Here is an update to the entry
 //////////////////////////////////////////////////////////////////////
 
 //====================================================================
-//== Recent updates
+== Recent updates
+
+//--------------------------------------------------------------------
+[2026-12-1]::
++
+Added a label field for `APP` and `SETTER` expressions in the CPS IR.
+Most expressions already have a natural identifier; _i.e._, the bound
+variable, but not `APP` or `SETTER` (which do not bind anything). This
+change gives each expression a unique identity, which is useful when
+we want to have data structures whose indices are CPS expressions.
++
+Also added maps, sets, and hash tables that have CPS expressions and
+functions as keys.  These use the top-level label as the key.
++
+owner:cs.uchicago.edu/~byronzhong[Byron Zhong]
 
 //====================================================================
 == Version 2026.3; 2026-10-19
