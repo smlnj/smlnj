@@ -41,12 +41,23 @@ end = struct
     | Path of pathrep
     | Create of { function: CPS.function option, env: (LV.lvar * pathrep option) option }
   withtype pathrep
-    = { base: LV.lvar, via: (int * EnvID.t * D.object) list, final: int }
+    (* Representing a path into the closure. In C notation, this path represent:
+     *   base[rvia_n]...[rvia_0][final]  *)
+    = {
+      base: LV.lvar,
+        (* the entry point *)
+      rvia: (int * EnvID.t * D.object) list,
+        (* a list of indices in _reverse_ order *)
+      final: int,
+        (* the final selection index *)
+      len: int
+        (* the length of the path, must be equal to `length rvia + 1` *)
+    }
 
   fun pathToS Direct = "<direct>"
-    | pathToS (Path {base, via, final}) =
+    | pathToS (Path {base, rvia, final, len=_}) =
         concat (LV.lvarName base
-          :: map (fn (i, _, _) => "." ^ Int.toString i) via
+          :: map (fn (i, _, _) => "." ^ Int.toString i) (rev rvia)
           @  [".", Int.toString final])
     | pathToS (Create {function, env}) =
         concat (["{",
@@ -61,31 +72,26 @@ end = struct
 
   fun pathLength (Create _) = 0
     | pathLength Direct = 0
-    | pathLength (Path {base, via, final}) = 1 + List.length via
+    | pathLength (Path {len, ...}) = len
 
   fun mergePath (
-        p1 as Path { base=b1, via=v1, final=f1 },
-        p2 as Path { base=b2, via=v2, final=f2 }
-      ) =
-        let val l1 = List.length v1 and l2 = List.length v2
-        in  if l1 < l2 then
-              p1
-            else
-              p2 (* prefer right when tied *)
-        end
+        p1 as Path { len=l1, ... },
+        p2 as Path { len=l2, ... }
+      ) = if l1 < l2 then p1 else p2 (* prefer right when tied *)
     | mergePath ((Create _, p as Path _) | (p as Path _, Create _)) = p
     | mergePath (Create _, Create _) =
         raise Fail "There can't be two ways to get to a mut rec func"
     | mergePath (Direct, _) = Direct
     | mergePath (_, Direct) = Direct
 
-  datatype value = Function of {
-                     code: D.code,
-                     env: D.environment,
-                     knowncode: CPS.function option,
-                     pkg: CPS.lvar option
-                   }
-                 | Value of CPS.cty
+  datatype value
+    = Function of {
+        code: D.code,
+        env: D.environment,
+        knowncode: CPS.function option,
+        pkg: CPS.lvar option
+      }
+    | Value of CPS.cty
 
   fun tagInt i =
     CPS.NUM { ival=IntInf.fromInt i, ty={ sz=Target.defaultIntSz, tag=true }}
@@ -104,13 +110,6 @@ end = struct
                 (case knowncode of NONE => "(none)" | SOME f => LV.lvarName (#2
                 f))]
     | valueToS (Value ty) = concat ["[V (", CPSUtil.ctyToString ty, ")]"]
-
-  fun splitLast (xs: 'a list): 'a list * 'a =
-    let fun go ([], seen) = raise Empty
-          | go ([x], seen) = (rev seen, x)
-          | go (x :: xs, seen) = go (xs, x :: seen)
-    in  go (xs, [])
-    end
 
   structure Context :> sig
     type t
@@ -320,15 +319,13 @@ end = struct
           | checkCode _ = raise Fail "Inconsistent code pointer"
         fun checkEnv (D.Boxed _, D.Boxed _) = ()
           | checkEnv (D.Flat slots, D.Flat slots2) =
-              if List.length slots = List.length slots2 then
-                ()
-              else
-                raise Fail "arity"
+              if List.length slots = List.length slots2
+                then ()
+                else raise Fail "arity"
           | checkEnv (D.FlatAny e, D.FlatAny e2) =
-              if EnvID.same (e, e2) then
-                ()
-              else
-                raise Fail "FlatAny in a non-trivial web"
+              if EnvID.same (e, e2)
+                then ()
+                else raise Fail "FlatAny in a non-trivial web"
           | checkEnv _ = raise Fail "Flat Boxed"
         val (refcode, refenv) = getCodeEnv f
         val () =
@@ -438,35 +435,55 @@ end = struct
         fun select (e, obj, path, i) =
           case path
             of Direct =>
-                 Path { base=varOfEnv e, via=[], final=i }
-             | Path { base, via, final } =>
-                 Path { base=base, via=(via @ [(final, e, obj)]), final=i }
+                 Path { base=varOfEnv e, rvia=[], final=i, len=1 }
+             | Path { base, rvia, final, len } =>
+                 Path {
+                   base=base, rvia=(final, e, obj)::rvia, final=i, len=len + 1
+                 }
              | Create _ => raise Fail "select create"
         fun nexts (e, path, todo) =
           (case EnvID.Map.find (heap, e)
              of SOME (obj as D.Record (slots, _)) =>
-                  List.foldli (fn (i, s, todo) =>
+                  List.foldri (fn (i, s, todo) =>
                     (s, select (e, obj, path, i)) :: todo
                   ) todo slots
               | SOME (obj as D.RawBlock (slots, _)) =>
-                  List.foldli (fn (i, s, todo) =>
+                  List.foldri (fn (i, s, todo) =>
                     (s, select (e, obj, path, i)) :: todo
                   ) todo slots
               | NONE => raise Fail "nexts")
-        fun dfs ([], access) = access
-          | dfs ((s, path) :: todo, access) =
-              (case s
-                 of D.Var (v, ty) => dfs (todo, insert (access, v, path))
-                  | D.Expand (v, i, ty) =>
-                      dfs ((C.expansionOf (ctx, v, i) handle e => raise e, path) :: todo,
-                           access)
-                  | D.ExpandAny _ => raise Fail "unresolved any"
-                  | D.EnvID e =>
-                      dfs (nexts (e, path, todo),
-                           insert (access, varOfEnv e, path))
-                  | (D.NullGP|D.NullFP|D.Code _) => dfs (todo, access))
+        fun bfs ([], [], access, _) = access
+          | bfs ([], next, access, visited) =
+              let fun go ([], todo, visited) = (todo, visited)
+                    | go ((e, path) :: next, todo, visited) =
+                        if EnvID.Set.member (visited, e) then
+                          go (next, todo, visited)
+                        else
+                          go (next,nexts(e,path,todo),EnvID.Set.add(visited,e))
+                  val (todo, visited) = go (next, [], visited)
+              in  bfs (todo, [], access, visited)
+              end
+          | bfs ((s, path) :: todo, next, access, visited) =
+              case s
+                of D.Var (v, ty) =>
+                     bfs (todo, next, insert (access, v, path), visited)
+                 | D.Expand (v, i, ty) =>
+                     let val todo = (C.expansionOf (ctx, v, i), path) :: todo
+                     in  bfs (todo, next, access, visited)
+                     end
+                 | D.ExpandAny _ => raise Fail "unresolved expand any"
+                 | D.EnvID e =>
+                     let val next = (e, path) :: next
+                         val access = insert (access, varOfEnv e, path)
+                     in  bfs (todo, next, access, visited)
+                     end
+                  | (D.NullGP|D.NullFP|D.Code _) =>
+                     bfs (todo, next, access, visited)
+        val _ =
+          bfs : (D.slot * path) list * (EnvID.t * path) list *
+                path LV.Map.map * EnvID.Set.set -> path LV.Map.map
         val roots = map (fn s => (s, Direct)) slots
-    in  dfs (roots, LV.Map.empty)
+    in  bfs (roots, [], LV.Map.empty, EnvID.Set.empty)
     end
 
   fun buildAccessMap (env: env, f: CPS.function, muts) : path LV.Map.map =
@@ -596,7 +613,7 @@ end = struct
   type header = CPS.cexp -> CPS.cexp
 
   (* TODO: generate correct type for intermediate record selection *)
-  fun pathToHdr (env: env, Path { base, via, final }, name, cty) : C.t * header =
+  fun pathToHdr (env: env, Path { base, rvia, final, ... }, name, cty) : C.t * header =
         let val (ctx, dec, web, syn) = env
             fun select (ctx, [], from, hdr) =
                   let fun h cexp =
@@ -610,16 +627,16 @@ end = struct
                       val ctx = addInScope ((ctx, dec, web, syn), name, bogusTy)
                   in  select (ctx, via, name, hdr o h)
                   end
-        in  select (ctx, via, base, Fn.id)
+        in  select (ctx, rev rvia, base, Fn.id)
         end
     | pathToHdr ((ctx, _, _, _): env, Create { function, env }, name, cty) =
         let fun accesspath [] = CPS.OFFp 0
               | accesspath (i :: is) = CPS.SELp (i, accesspath is)
             val fields =
               (case env
-                 of SOME (name, SOME { base, via, final }) =>
+                 of SOME (name, SOME { base, rvia, final, len=_ }) =>
                       [(CPS.VAR base,
-                        accesspath (map #1 via @ [final]))]
+                        accesspath (revAppend (map #1 rvia, [final])))]
                   | SOME (name, NONE) =>
                       [(CPS.VAR name, CPS.OFFp 0)]
                   | NONE => [])
@@ -640,14 +657,13 @@ end = struct
 
   fun pathToAccessPath (
       env as (ctx, dec, web, syn): env,
-      Path { base, via, final }, name
+      Path { base, rvia, final, len }, name
     ) : C.t * header * CPS.value * CPS.accesspath =
-        (case via
+        (case rvia
            of [] => (ctx, Fn.id, CPS.VAR base, CPS.SELp (final, CPS.OFFp 0))
-            | _  =>
-                let val (via, (i, e, obj)) = splitLast via
-                    val name = varOfEnv e
-                    val path = Path { base=base, via=via, final=i }
+            | (i, e, obj) :: rvia  =>
+                let val name = varOfEnv e
+                    val path = Path { base=base, rvia=rvia, final=i, len=len-1 }
                     val (ctx, hdr) = pathToHdr (env, path, name, bogusTy)
                     val ctx = addInScope ((ctx, dec, web, syn), name, bogusTy)
                 in  (ctx, hdr, CPS.VAR name, CPS.SELp (final, CPS.OFFp 0))
@@ -1060,7 +1076,7 @@ end = struct
                      case selects of [i] => i | _ => raise Fail "fixme"
                    val (ctx, hdr') =
                      pathToHdr (env,
-                       Path {base=clos, via=[], final=final},
+                       Path {base=clos, rvia=[], final=final, len=1},
                        name, ty)
                    val call = CPS.APP (mklab (), var name, var name::args)
                in  hdr (hdr' call)
