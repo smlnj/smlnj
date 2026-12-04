@@ -1015,6 +1015,7 @@ end = struct
         end
     | close (env, CPS.RCC (b, name, ty, args, rets, exp)) =
         let val (args, hdr, env) = fixaccess' (env, args)
+            val env = foldl (fn ((v, ty), env) => addvar (env, v, ty)) env rets
         in  hdr (CPS.RCC (b, name, ty, args, rets, close (env, exp)))
         end
 
