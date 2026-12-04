@@ -286,7 +286,7 @@ fun scanCallsite ([], visited, cs, gsz, fsz) = (cs, gsz, fsz)
                    scanCallsite (stage :: todo, visited,
                      (succlbl, succs) :: cs,
                      Int.max (gsz, maxLiveGP), (* necessary? *)
-                     Int.max (gsz, maxLiveFP)
+                     Int.max (fsz, maxLiveFP)
                    )
                | CF.Raise _ =>
                    scanCallsite (todo, visited, cs, gsz, fsz)
@@ -294,14 +294,14 @@ fun scanCallsite ([], visited, cs, gsz, fsz) = (cs, gsz, fsz)
                    scanCallsite (stage :: todo, visited,
                      cs,
                      Int.max (gsz, maxLiveGP),
-                     Int.max (gsz, maxLiveFP)
+                     Int.max (fsz, maxLiveFP)
                    )
                | CF.Branch stages =>
                    let val { likely, unlikely=_ } = partBranch stages
                    in  scanCallsite (likely @ todo, visited,
                          cs,
                          Int.max (gsz, maxLiveGP),
-                         Int.max (gsz, maxLiveFP)
+                         Int.max (fsz, maxLiveFP)
                        )
                    end
         end
