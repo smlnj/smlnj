@@ -734,15 +734,15 @@ end = struct
           (* ignoring the type since it is implied in the object kind *)
         val (hdr, env as (ctx, dec, web, syn), fields) = fixfields (env, fields)
         val name = varOfEnv e
-        val fields =
-          if List.null fields then
-            (print "Warning [closure]: allocating 0-size env\n";
-             [(tagInt 0, CPS.OFFp 0)])
-            (* (D.dump (dec, syn); raise Fail "GC is not gonna like this") *)
+        val hdr =
+          if null fields then
+            (* The "closure" is empty. It's a CFA-known function, but not
+             * syntactically known, function without free variables. The closure
+             * is never selected from, so we bind it to a unit. *)
+            (fn cexp =>
+              hdr (CPS.PURE (CPS.P.CAST, [tagInt 0], name, bogusTy, cexp)))
           else
-            fields
-        val hdr = fn cexp =>
-          hdr (CPS.RECORD (recKind, fields, name, cexp))
+            (fn cexp => hdr (CPS.RECORD (recKind, fields, name, cexp)))
     in  (hdr, (addInScope ((ctx, dec, web, syn), name, bogusTy), dec, web, syn))
     end
 
