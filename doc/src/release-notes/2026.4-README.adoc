@@ -43,7 +43,9 @@ FILES::
 === Compiler
 
 * changed the representation of the CPS IR to include labels at call sites
-  (`APP`) and `SETTER` expressions.
+  (`APP`) and `SETTER` expressions; see {pull-base}/485[Pull request #485
+  (Add a label for `APP` and `SETTER` in CPS)] for details.
+
 
 === CM
 
