@@ -302,7 +302,10 @@ end = struct
                 of (NONE | SOME { unknown=true, ... })=> setStd args
                  | SOME { known, unknown=false } =>
                      app (fn (_, _, formals, tys, _) =>
-                            align (formals, tys, args)) known
+                            if List.length formals = List.length args
+                              then align (formals, tys, args)
+                              else ()
+                     ) known
           end
 
         fun processBox () =

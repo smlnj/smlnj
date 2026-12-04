@@ -850,13 +850,50 @@ end = struct
    | addvar ((ctx, dec, web, syn), name, ty) =
         (C.addval (ctx, name, ty), dec, web, syn)
 
-  (* fun needLinkReg (web, w) = *)
-  (*   let val { defs, uses, pollution, kind } = W.content (web, w) *)
-  (*   in  if not polluted andalso Vector.length defs = 1 then *)
-  (*         false *)
-  (*       else *)
-  (*         true *)
-  (*   end *)
+  (* Return if the known callee and the arguments have different arities. This
+   * is still "sound" CPS because FLINT introduces dynamic tests for different
+   * function representations that look like:
+   *   if type_code = threeargs then
+   *     f(a, b, c)
+   *   else if type_code = twoargs then
+   *     f(a, b)
+   *   else
+   *     f(a)
+   * If the CFA concludes that only one function can ever flow to f, we
+   * transform the call to f to a direct call. And LLVM craps out because it
+   * tries to align the calling convention and fails. So, I try to catch this
+   * case here, and generate a dummy call (infinite loop) to replace the call
+   * (see `infiniteLoop`).
+   *
+   * An example that triggers this behavior is a polymorphic recursive code:
+   *
+   *   fun go (f : 'a -> int, x : 'a) : int =
+   *     (Unsafe.cast go : ('a list -> int) * 'a list -> int) (fn _ => f x, [])
+   *
+   * FLINT does all kind of weird stuff to deal with it, leading us to do all
+   * kind of weird stuff to counteract it. A better solution is to introduce an
+   * "unreachable" call in the IR.
+   *)
+  fun incompatibleCall (code, knowncode, args) =
+    let val known =
+          case code
+            of (D.Direct f | D.KnownPointer f) => SOME f
+             | _ => knowncode
+    in  case known
+          of SOME (_, _, formals, _, _) =>
+               List.length args <> List.length formals
+           | NONE => false
+    end
+
+  (* Generate the following expression:
+   *    known loop() = loop()
+   *    in loop()
+   *)
+  fun infiniteLoop () : CPS.cexp =
+    let val loop = LV.namedLvar (Symbol.varSymbol "loop")
+        fun call () = CPS.APP (CPS.mkLabel (), CPS.LABEL loop, [])
+    in  CPS.FIX ([(CPS.KNOWN, loop, [], [], call ())], call ())
+    end
 
   fun closefun (env: env, functions) (f as (fk, name, args, tys, body)) =
     let val (ctx, dec as D.T {repr, ...}, web, syn) = env
@@ -920,66 +957,20 @@ end = struct
             (* val () = print "\n" *)
         in  CPS.FIX (bindings, allocateHdr (close (env, exp)))
         end
-    | close (env as (ctx, dec, web, syn), CPS.APP (label, CPS.VAR f, args)) =
-        let val args = expandval (env, args)
-            val (hdr, env) = fixaccess (env, args)
-            val mklab = CPS.mkLabel
-            val label = CPS.LABEL o (#2: CPS.function -> CPS.lvar)
-            val var = CPS.VAR
-            val (code, environ, knowncode, pkg) =
+    | close (env as (ctx, dec, web, syn), CPS.APP (_, CPS.VAR f, args)) =
+        let val (code, environ, knowncode) =
               (case C.protocolOf (ctx, f)
                  of Value _ =>
                       let val (_, code, environ, knowncode) = webenv (env, f)
-                      in  (code, environ, knowncode, NONE)
+                      in  (code, environ, knowncode)
                       end
-                  | Function { code, env, knowncode, pkg } =>
-                      (code, env, knowncode, pkg))
+                  | Function { code, env, knowncode, ... } =>
+                      (code, env, knowncode))
               handle e => raise e
-            val envargs =
-              (case environ
-                 of D.Boxed e => [(var (varOfEnv e), bogusTy)]
-                  | D.Flat slots => map (slotToVal ctx) slots
-                  | D.FlatAny _ => raise Fail "unresolved any")
-            val (hdr', env) = fixaccess (env, envargs)
-            val args =
-              (case argorder (env, f)
-                 of Normal => envargs @ args
-                  | Inverted => args @ envargs)
-            val args = map #1 args
-            val hdr = hdr o hdr'
-        in  case (code, knowncode)
-              of (D.Direct f, _) =>
-                   hdr (CPS.APP (mklab (), label f, args))
-               | (D.Pointer f, NONE) =>
-                   let val (hdr', env) = fixaccess1 (env, var f, S.typeof syn f)
-                       val call = CPS.APP (mklab (), var f, var f :: args)
-                   in  hdr (hdr' call)
-                   end
-               | ((D.KnownPointer f, _) | (D.Pointer _, SOME f)) =>
-                   let val call = CPS.APP (mklab (), label f, label f :: args)
-                   in  hdr call
-                   end
-               | (D.SelectFrom { env=idx, selects }, NONE) =>
-                   let val name = freshLV f
-                       val ty = S.typeof syn f
-                       val clos =
-                         (case List.sub (envargs, idx)
-                            of (CPS.VAR v, _) => v
-                             | _ => raise Fail "selecting from a nonptr")
-                       val final =
-                         case selects
-                           of [i] => i
-                            | _ => raise Fail "fixme"
-                       val (ctx, hdr') =
-                         pathToHdr (env, Path {base=clos, via=[], final=final},
-                                    name, ty)
-                       val call = CPS.APP (mklab (), var name, var name::args)
-                   in  hdr (hdr' call)
-                   end
-               | (D.SelectFrom _, SOME f) =>
-                   let val call = CPS.APP (mklab (), label f, label f :: args)
-                   in  hdr call
-                   end
+        in  if incompatibleCall (code, knowncode, args) then
+              infiniteLoop ()
+            else
+              closeApp (env, f, args, code, environ, knowncode)
         end
     | close (env as (ctx, dec, web, syn), CPS.APP (label, _, args)) =
         raise Fail "calling non-var functions"
@@ -1026,6 +1017,59 @@ end = struct
         let val (args, hdr, env) = fixaccess' (env, args)
         in  hdr (CPS.RCC (b, name, ty, args, rets, close (env, exp)))
         end
+
+  and closeApp (env as (ctx, dec, web, syn), f, args, code, environ, knowncode)=
+    let val args = expandval (env, args)
+        val (hdr, env) = fixaccess (env, args)
+        val mklab = CPS.mkLabel
+        val label = CPS.LABEL o (#2: CPS.function -> CPS.lvar)
+        val var = CPS.VAR
+        val envargs =
+          (case environ
+             of D.Boxed e => [(var (varOfEnv e), bogusTy)]
+              | D.Flat slots => map (slotToVal ctx) slots
+              | D.FlatAny _ => raise Fail "unresolved any")
+        val (hdr', env) = fixaccess (env, envargs)
+        val args =
+          (case argorder (env, f)
+             of Normal => envargs @ args
+              | Inverted => args @ envargs)
+        val args = map #1 args
+        val hdr = hdr o hdr'
+    in  case (code, knowncode)
+          of (D.Direct f, _) =>
+               hdr (CPS.APP (mklab (), label f, args))
+           | (D.Pointer f, NONE) =>
+               let val (hdr', env) = fixaccess1 (env, var f, S.typeof syn f)
+                   val call = CPS.APP (mklab (), var f, var f :: args)
+               in  hdr (hdr' call)
+               end
+           | ((D.KnownPointer f, _) | (D.Pointer _, SOME f)) =>
+               let val call = CPS.APP (mklab (), label f, label f :: args)
+               in  hdr call
+               end
+           | (D.SelectFrom { env=idx, selects }, NONE) =>
+               let val name = freshLV f
+                   val ty = S.typeof syn f
+                   val clos =
+                     (case List.sub (envargs, idx)
+                        of (CPS.VAR v, _) => v
+                         | _ => raise Fail "selecting from a nonptr")
+                   val final =
+                     case selects of [i] => i | _ => raise Fail "fixme"
+                   val (ctx, hdr') =
+                     pathToHdr (env,
+                       Path {base=clos, via=[], final=final},
+                       name, ty)
+                   val call = CPS.APP (mklab (), var name, var name::args)
+               in  hdr (hdr' call)
+               end
+           | (D.SelectFrom _, SOME f) =>
+               let val call =
+                     CPS.APP (mklab (), label f, label f :: args)
+               in  hdr call
+               end
+    end
 
   (* Unused, for debugging unsound closure conversion *)
   fun dummyExn (source: string) : header * CPS.function =
