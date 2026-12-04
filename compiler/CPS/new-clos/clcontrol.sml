@@ -45,7 +45,7 @@ structure CLControl : CLCONTROL = struct
         ControlRegistry.register
           registry
           { ctl = Controls.stringControl c ctl,
-            envName = SOME (ControlUtil.EnvName.toUpper "CG_" n) };
+            envName = SOME (ControlUtil.EnvName.toUpper "CL_" n) };
         r
     end
 

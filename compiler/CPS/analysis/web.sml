@@ -294,7 +294,7 @@ end = struct
                                 in  union (fcell, acell);
                                     go (formals, tys, actuals)
                                 end
-                              | _ => ())
+                              | _ => go (formals, tys, actuals))
                       | go _ = raise ListPair.UnequalLengths
                 in  go (formals, tys, actuals)
                 end
