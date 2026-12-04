@@ -666,13 +666,16 @@ structure CFA :> CFA = struct
         SOME (Value ty --> v)
     | fromRead _ = NONE
 
-  fun fieldOf (fields : (CPS.value * CPS.accesspath) list, v) : int * lvar =
+  fun fieldsOf (fields : (CPS.value * CPS.accesspath) list, v) : int list =
     let fun check (CPS.VAR w, CPS.OFFp 0) = LV.same (v, w)
           | check (CPS.VAR _, _) = offset ()
           | check (_, _) = false
-    in  case List.findi (check o #2) fields
-          of SOME (i, _) => (i, v)
-           | NONE => raise Impossible "bug: indexOf not found"
+        fun go (_, [], acc) = List.rev acc
+          | go (i, field :: rest, acc) =
+              go (i + 1, rest, if check field then i :: acc else acc)
+    in  case go (0, fields, [])
+          of [] => raise Impossible "bug: indexOf not found"
+           | indices => indices
     end
 
   fun initialize (syn, cps) =
@@ -772,7 +775,8 @@ structure CFA :> CFA = struct
                     if i = i' then add' (fromType (dest, ty)) else ()
                 | RECORD (CPS.RK_VECTOR, _, _, _) => ()
                 | RECORD (_, fields, dest, _) =>
-                    add (RecordAny (#1 (fieldOf (fields, x))) --> dest)
+                    app (fn i => add (RecordAny i --> dest))
+                        (fieldsOf (fields, x))
                 | _ => ())
         | propagateValue (Value ty, x) =
             forallUsesOf x
@@ -793,7 +797,8 @@ structure CFA :> CFA = struct
 
                 | RECORD (CPS.RK_VECTOR, _, _, _) => ()
                 | RECORD (_, fields, dest, _) =>
-                    add (RecordAny (#1 (fieldOf (fields, x))) --> dest)
+                    app (fn i => add (RecordAny i --> dest))
+                      (fieldsOf (fields, x))
                 | PURE ((CPS.P.MAKEREF|CPS.P.MKSPECIAL|CPS.P.NEWARRAY0|
                          CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT), _, _, _, _) =>
                     ()
@@ -813,7 +818,8 @@ structure CFA :> CFA = struct
                of RECORD (CPS.RK_VECTOR, fields, _, _) =>
                     app (fn (v, _) => sink (v, x)) fields
                 | RECORD (_, fields, dest, _) =>
-                    add (Record (fieldOf (fields, x)) --> dest)
+                    app (fn i => add (Record (i, x) --> dest))
+                        (fieldsOf (fields, x))
                 | PURE (CPS.P.MAKEREF, [v], _, _, _) => sink (v, x)
                 | PURE (CPS.P.MKSPECIAL, [_, v], _, _, _) => sink (v, x)
                 | SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN), [_, v], _, _) =>
