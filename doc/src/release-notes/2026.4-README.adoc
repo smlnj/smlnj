@@ -42,6 +42,9 @@ FILES::
 
 === Compiler
 
+* changed the representation of the CPS IR to include labels at call sites
+  (`APP`) and `SETTER` expressions.
+
 === CM
 
 === MLRISC
@@ -74,6 +77,9 @@ Here is a list of the issues and pull requests that are closed with this release
 | {issue-base}/481[Type checker unsoundness related to pattern matching]
 | [.bugid]#483#
 | {pull-base}/483[Don't count nursery allocation again on every read of the GC counters]
+| [.bugid]#486#
+| {pull-base}/486[Fix the literal-bytecode slot allocator (a LOAD could return the wrong literal) - #486
+]
 // | [.bugid]#@ID@#
 // | {issue-base}/@ID@[@DESCRIPTION@]
 |=======
