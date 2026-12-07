@@ -8,6 +8,9 @@
 
 local
 
+fun impossible message =
+  ClosureUtil.impossible ("control-flow", message)
+
 (* shorthands *)
 structure LV   = LambdaVar
 structure S    = SyntacticInfo
@@ -24,7 +27,7 @@ fun probToString (prob: prob): string =
 
 fun notP (p: prob): prob = 1.0 - p
 
-fun LOG f = if !CGoptions.comment then (f (); ()) else ()
+val LOG = ClosureUtil.DEBUG
 
 datatype cluster = Cluster of {
   entries: (CPS.function * CPS.function list) list,
@@ -73,9 +76,11 @@ end = struct
 
   fun cluster (syn, web) =
     let val funtbl : CPS.function list URef.uref CPS.FunTbl.hash_table =
-          CPS.FunTbl.mkTable (S.numFuns syn, Fail "cont")
+          CPS.FunTbl.mkTable (S.numFuns syn,
+            impossible "cluster: missing function entry")
         val calleetbl: CPS.function list CPS.FunTbl.hash_table =
-          CPS.FunTbl.mkTable (S.numFuns syn, Fail "cont")
+          CPS.FunTbl.mkTable (S.numFuns syn,
+            impossible "cluster: missing function entry")
         fun union (x, y) =
           if URef.equal (x, y)
             then ()
@@ -90,7 +95,8 @@ end = struct
         fun lookup f =
           case CPS.FunTbl.find funtbl f
             of SOME x => x
-             | NONE => raise Fail ("cont? " ^ LV.lvarName (#2 f))
+             | NONE => raise impossible
+                 ("cluster: missing user function " ^ LV.lvarName (#2 f))
         fun scan ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _) = ()
           | scan (f as (_, _, _, _, body)) =
           let val fcell = lookup f
@@ -205,42 +211,44 @@ end = struct
       "}"
     ]
 
-  fun check (cl as Cluster {entries, internals}) =
+  fun check (cl as Cluster {entries, internals}) = LOG (fn out =>
     let val all = entries @ internals
         fun find (f: CPS.function) =
           case List.find (fn (g', _) => LV.same (#2 f, #2 g')) all
             of NONE => (
-                 print ("Error: function " ^ LV.lvarName (#2 f)
-                        ^ " is not in the cluster\n");
-                 print (toString' cl);
-                 print "\n";
-                 raise Fail "check")
+                 TextIO.output (out,
+                   "Error: function " ^ LV.lvarName (#2 f)
+                   ^ " is not in the cluster\n");
+                 TextIO.output (out, toString' cl);
+                 TextIO.output (out, "\n");
+                 raise impossible "check: callee is missing from cluster")
              | SOME edge => edge
 
         fun dfs ([], seen) = seen
           | dfs ((f, fs)::todo, seen) =
-          if CPS.FunSet.member (seen, f) then
-            dfs (todo, seen)
-          else
-            dfs (map find fs @ todo, CPS.FunSet.add (seen, f))
+              if CPS.FunSet.member (seen, f) then
+                dfs (todo, seen)
+              else
+                dfs (map find fs @ todo, CPS.FunSet.add (seen, f))
         val seen = dfs (entries, CPS.FunSet.empty)
     in  case entries
           of [] => (
-               print "Warning: unreachable cluster:\n";
-               print (toString' cl);
-               print "\n";
+               TextIO.output (out, "Warning: unreachable cluster:\n");
+               TextIO.output (out, toString' cl);
+               TextIO.output (out, "\n");
                ()
              )
            | _ => app (fn (f, _) =>
                if not (CPS.FunSet.member (seen, f)) then
-                 (print ("Warning: function " ^ LV.lvarName (#2 f)
-                         ^ " is not reachable from roots\n");
-                  print (toString' cl);
-                  print "\n")
-                  (* raise Fail "check") *)
+                 (TextIO.output (out,
+                    "Warning: function " ^ LV.lvarName (#2 f)
+                    ^ " is not reachable from roots\n");
+                  TextIO.output (out, toString' cl);
+                  TextIO.output (out, "\n"))
+                  (* raise Fail "check: callee is missing from cluster") *)
                else ()
              ) all
-    end
+    end)
 end
 
 (* representation of a graph *)
@@ -380,14 +388,13 @@ structure Graph = struct
       of SOME (Function {cps=cps', ...}) => function := NONE
            (* GROSS HACK: the dummy continuation ``belongs'' to multiple
             * functions *)
-           (* raise Fail ("function is initialized " ^ toStringS s ^ " (" ^ LV.lvarName (#2cps') *)
            (* ^ " -> " ^ LV.lvarName (#2cps)) *)
        | NONE => function := SOME f
 
   fun representative (Graph {fmap, ...}) =
     case CPS.FunMap.firsti fmap
       of SOME (f, _) => f
-       | NONE => raise Fail "empty graph"
+       | NONE => raise impossible "empty graph"
 
   fun allFixes (Function { entry, stages, ... }) =
     List.concatMap (fn Stage { fixes, ... } => fixes ) (entry :: stages)
@@ -578,7 +585,7 @@ end = struct
     | isUntaggedIntTy _ = false
 
   fun varOf (CPS.VAR var) = var
-    | varOf _ = raise Fail "not a var"
+    | varOf _ = raise impossible "not a var"
 
   fun mkGraph (Cluster {entries, internals}) =
     let val map = List.foldl (fn ((f, succs), map) =>
@@ -590,7 +597,8 @@ end = struct
     end
 
   fun sccTbl (components: SCC.component list): CPS.function -> int =
-    let val tbl = CPS.FunTbl.mkTable (32, Fail "not in scc tbl")
+    let val tbl =
+          CPS.FunTbl.mkTable (32, impossible "getSCC: missing function")
         val insert = CPS.FunTbl.insert tbl
         fun assign (i, []) = ()
           | assign (i, SCC.SIMPLE f :: rest) =
@@ -686,7 +694,8 @@ end = struct
   fun findCallee (web, f) =
    case W.callee (web, f)
      of NONE => Escape
-      | SOME [] => raise Fail "impossible"
+      | SOME [] => raise impossible
+                     ("findCallee: empty callee set for " ^ LV.lvarName f)
       | SOME [x] => Direct x
       | SOME xs => Known xs
 
@@ -716,7 +725,9 @@ end = struct
 
   fun updateBackRefs (funmap: function CPS.FunMap.map): unit =
     let fun lookup f = CPS.FunMap.lookup (funmap, f)
-                       handle e => (print (LV.lvarName (#2 f)); raise e)
+                       handle e => (
+                         LOG (fn out =>
+                           TextIO.output (out, (LV.lvarName (#2 f)))); raise e)
         fun dfs ([], f, seen) = ()
           | dfs (stage :: todo, f, seen) =
               if LV.Set.member (seen, Graph.stamp stage) then
@@ -767,7 +778,6 @@ end = struct
           | isRecursive' scc (Join (Cont {stage=Stage{recursive, ...}, ...})) =
               recursive
           | isRecursive' _ (Return | Raise _ | Branch _) = false
-        (* val info = LV.Tbl.mkTable (32, Fail "info") *)
         val addInfo = LV.Tbl.insert info
         val findInfo = LV.Tbl.find info
         val process = process syn
@@ -784,13 +794,18 @@ end = struct
                            case findInfo f
                              of SOME Handler =>
                                   (case findCNT (syn, f, args)
-                                     of NONE => raise Fail "convention"
+                                     of NONE =>
+                                          raise impossible
+                                            ("scan: handler call has no "
+                                             ^ "continuation")
                                       | SOME k =>
                                           case findInfo k
                                             of SOME (Kont cont) =>
                                                  Raise cont
                                              | _ =>
-                                                 raise Fail (LV.lvarName k ^ " convention"))
+                                                 raise impossible
+                                                   (LV.lvarName k
+                                                    ^ " convention"))
                               | _ =>
                                   case findCNT (syn, f, args)
                                     of NONE => TailCall (findCallee (web, f))
@@ -904,7 +919,7 @@ end = struct
                   val data = process ([(x, ty)], [v], data)
               in  (succ, label, re, data)
               end
-          | scan _ (OFFSET _) = raise Fail "offset"
+          | scan _ (OFFSET _) = raise impossible "offset"
           | scan scc (SETTER (_, args, _, e)) =
               let val (succ, label, re, data) = scan scc e
                   val data = process ([], args, data)
@@ -940,7 +955,8 @@ end = struct
               val (succ, label, re, data) = scan scc body
               (* val data = process (ListPair.zipEq (args, tys), [], data) *)
               val entry = mkStage (succ, label, re, data, body)
-              (*>DEBUG *)
+              (* The old equality check below ignores nested definitions
+               * and is not a valid assertion of syntactic free variables. *)
               (* val () = *)
               (*   let val Stage { liveInGP, liveInFP, ... } = entry *)
               (*       val lives = *)
@@ -997,21 +1013,26 @@ end = struct
         fun isEntry f = (* use clusters? *)
           S.isTopLevel syn f orelse not (W.isClean (W.webOfFun (web, f)))
 
-        val info = LV.Tbl.mkTable (S.numFuns syn, Fail "info")
+        val info = LV.Tbl.mkTable (S.numFuns syn,
+          impossible "convert: missing function or continuation")
         fun lookupFunc (f: CPS.function) =
           case LV.Tbl.find info (#2 f)
             of SOME (Func func) => (f, func)
              | SOME _ =>
-                 raise Fail (concat [LV.lvarName (#2 f), " has the wrong type"])
+                 raise impossible
+                   (concat [LV.lvarName (#2 f), " has the wrong type"])
              | NONE =>
-                 raise Fail (concat [LV.lvarName (#2 f), " does not exist"])
+                 raise impossible
+                   (concat [LV.lvarName (#2 f), " does not exist"])
         fun lookupKont (f: CPS.function) =
           case LV.Tbl.find info (#2 f)
             of SOME (Kont kont) => kont
              | SOME _ =>
-                 raise Fail (concat [LV.lvarName (#2 f), " has the wrong type"])
+                 raise impossible
+                   (concat [LV.lvarName (#2 f), " has the wrong type"])
              | NONE =>
-                 raise Fail (concat [LV.lvarName (#2 f), " does not exist"])
+                 raise impossible
+                   (concat [LV.lvarName (#2 f), " does not exist"])
 
         val _ = convertTop (getSCC, info, syn, web, isEntry, S.topLevel syn)
 
@@ -1067,13 +1088,21 @@ structure ControlFlow = struct
 
   fun convert (clusters, syn, web) =
     let val graphs = Convert.convert (clusters, syn, web)
-        val () = LOG(fn() => ListPair.appEq (fn (cl, gr) => (
-          print "****** Cluster ********\n";
-          print (Cluster.toString' cl); print "\n";
-          print "****** Graph ****************\n";
-          print (Graph.toStringG gr);
-          print "*****************************\n"
-        )) (clusters, graphs))
+        val () = LOG(fn out =>
+          ListPair.appEq (fn (cl, gr) => (
+            TextIO.output (out, "****** Cluster ********\n");
+            TextIO.output (out, Cluster.toString cl);
+            TextIO.output (out, "\n");
+            TextIO.output (out, "****** Graph ****************\n");
+            let val Graph {fmap, kmap, ...} = gr
+            in  app (fn s => TextIO.output (out, s)) [
+                  "functions: ", Int.toString (CPS.FunMap.numItems fmap),
+                  ", continuations: ", Int.toString (CPS.FunMap.numItems kmap),
+                  "\n"
+                ]
+            end;
+            TextIO.output (out, "*****************************\n")
+          )) (clusters, graphs))
     in  graphs
     end
   val _ = convert: cluster list * S.t * W.ctx -> graph list

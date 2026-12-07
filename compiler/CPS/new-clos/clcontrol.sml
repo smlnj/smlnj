@@ -8,6 +8,7 @@
 
 signature CLCONTROL =
   sig
+    val debug : bool ref
     val enable : bool ref
     val showWeb : bool ref
     val showDecision : bool ref
@@ -49,6 +50,7 @@ structure CLControl : CLCONTROL = struct
         r
     end
 
+  val debug = new (b, "debug", "enable closure diagnostics and checks", false)
   val enable = new (b, "enable", "enable new closure converter", true)
   val showWeb = new (b, "show-web", "dump call web", false)
   val showDecision = new (b, "dump-decision", "dump decision", false)

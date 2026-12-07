@@ -9,6 +9,9 @@
 
 local
 
+fun impossible message =
+  ClosureUtil.impossible ("decide-convention", message)
+
 (* shorthands *)
 structure CF   = ControlFlow
 structure LV   = LambdaVar
@@ -24,7 +27,7 @@ fun isUntaggedIntTy (CPS.NUMt { tag, ... }) = not tag
   | isUntaggedIntTy _ = false
 
 fun varOf (CPS.VAR var) = var
-  | varOf _ = raise Fail "not a var"
+  | varOf _ = raise impossible "not a var"
 
 fun mapL (f: 'a -> 'b) : 'a vector -> 'b list =
   Vector.foldr (fn (x, lst) => f x :: lst) []
@@ -76,9 +79,8 @@ type scons = ckind cons
  * Logging facilities                                                       *
  ****************************************************************************)
 
-fun LOG f = if !CGoptions.comment then (f (); ()) else ()
-val say = Control.Print.say
-val say' = app say
+val LOG = ClosureUtil.DEBUG
+fun say' (out, texts) = app (fn s => TextIO.output (out, s)) texts
 fun commasep f lst = String.concatWithMap "," f lst
 fun nlsep    f lst = String.concatWithMap "\n" f lst
 val _ = commasep : ('a -> string) -> 'a list -> string
@@ -179,7 +181,7 @@ fun bodyConstraint (
             val gpRegCons = Num gpAvail
             val fpRegCons = Num fpAvail
             (*> DEBUG *)
-            val () = LOG(fn()=> say' [
+            val () = LOG(fn out => say' (out, [
               "*** Function ", LV.lvarName name, "\n",
               "  gpLive=", Int.toString gpLive, " fpLive=", Int.toString fpLive, "\n",
               "  gpAvail=", Int.toString gpAvail, " fpAvail=", Int.toString fpAvail, "\n",
@@ -190,7 +192,7 @@ fun bodyConstraint (
                   ]
                 ) cs,
               "\n"
-            ])
+            ]))
             (*< DEBUG *)
         in  { gp=Min (gpRegCons, callsiteCons), fp=Min (fpRegCons, callsiteCons) }
         end
@@ -205,7 +207,7 @@ fun callsiteConstraint (
   default: constraint
 ) : constraint =
   let val callee = varOf f
-      fun nonEmpty [] = raise Fail "web with no definitions"
+      fun nonEmpty [] = raise impossible "web with no definitions"
         | nonEmpty (x :: xs) = (x, xs)
       fun fromDefs fs =
         { gp = Min (nonEmpty (mapL (Var o Function) fs)),
@@ -229,9 +231,15 @@ fun solveConstraint (
 
       fun initasgn _ = maxregs
       fun asgn (Function f) = (CPS.FunTbl.lookup ftbl f handle e => (
-            print ("need constraint for " ^ LV.lvarName (#2f) ^ "\n"); raise e))
+            LOG (fn out =>
+              TextIO.output (out,
+                "need constraint for " ^ LV.lvarName (#2f) ^ "\n"));
+            raise e))
         | asgn (Callsite label) = (LV.Tbl.lookup ctbl label handle e => (
-            print ("need constraint for cs" ^ LV.lvarName label ^ "\n"); raise e))
+            LOG (fn out =>
+              TextIO.output (out,
+                "need constraint for cs" ^ LV.lvarName label ^ "\n"));
+            raise e))
 
       val insertF = CPS.FunTbl.insert ftbl
       val insertC = LV.Tbl.insert ctbl
@@ -254,9 +262,11 @@ fun solveConstraint (
                   (* val () = print ("  " ^ sconsToString cons ^ "\n") *)
                   (*< DEBUG *)
                   val () =
-                    if new > old then raise Fail "non monotonicity" else ()
+                    if new > old then
+                      raise impossible "non monotonicity"
+                    else ()
                   val () =
-                    if new < 0 then raise Fail "below 0" else ()
+                    if new < 0 then raise impossible "below 0" else ()
                   (*> DEBUG *)
               in  insertF (f, new); changed orelse new <> old
               end
@@ -269,9 +279,11 @@ fun solveConstraint (
                   (* val () = print ("  " ^ sconsToString cons ^ "\n") *)
                   (*< DEBUG *)
                   val () =
-                    if new > old then raise Fail "non monotonicity" else ()
+                    if new > old then
+                      raise impossible "non monotonicity"
+                    else ()
                   val () =
-                    if new < 0 then raise Fail "below 0" else ()
+                    if new < 0 then raise impossible "below 0" else ()
                   (*> DEBUG *)
               in  insertC (label, new); changed orelse new <> old
               end
@@ -283,17 +295,18 @@ fun solveConstraint (
         | fixpt i = if update () then fixpt (i + 1) else i
 
       val niters = fixpt 0
-      (*>DEBUG *)
-      (* val () = app print ["constraints finished in ", Int.toString niters, " iterations\n"] *)
-      (* val () = ( *)
-      (*   CPS.FunTbl.appi (fn (f, i) => *)
-      (*     app print [LV.lvarName (#2 f), ": ", Int.toString i, "\n"] *)
-      (*   ) ftbl; *)
-      (*   LV.Tbl.appi (fn (label, i) => *)
-      (*     app print [LV.lvarName label, ": ", Int.toString i, "\n"] *)
-      (*   ) ctbl *)
-      (* ) *)
-      (*<DEBUG *)
+      val () = LOG (fn out => (
+        app (fn s => TextIO.output (out, s)) [
+          "constraints finished in ", Int.toString niters, " iterations\n"
+        ];
+        CPS.FunTbl.appi (fn (f, i) =>
+          app (fn s => TextIO.output (out, s))
+            [LV.lvarName (#2 f), ": ", Int.toString i, "\n"]
+        ) ftbl;
+        LV.Tbl.appi (fn (label, i) =>
+          app (fn s => TextIO.output (out, s))
+            [LV.lvarName label, ": ", Int.toString i, "\n"]
+        ) ctbl))
   in  (fn f => asgn (Function f) handle e => raise e,
        fn (label, _, _) => asgn (Callsite label) handle e => raise e)
   end
@@ -320,7 +333,7 @@ fun webConstraint (
                             of [] => NONE
                              | ks => SOME (List.last ks)
                       end
-                  | _ => raise Fail "unknown function without CNT"
+                  | _ => raise impossible "unknown function without CNT"
       val insert = W.Map.insertWith Int.min
       fun typeof (CPS.VAR v) = SOME (S.typeof syn v)
         | typeof _ = NONE
@@ -339,13 +352,13 @@ fun webConstraint (
         end
       val map = S.foldApp syn scanApp W.Map.empty
       val map = W.Map.insert (map, W.stdcont web, default) (* override *)
-      val () = LOG(fn()=>
+      val () = LOG(fn out =>
         W.Map.appi (fn (w, i) =>
-          say' [W.toString w, "Constraint=", Int.toString i, "\n\n"]
+          say' (out, [W.toString w, "Constraint=", Int.toString i, "\n\n"])
         ) map
       )
-  in  fn w => W.Map.lookup (map, w) handle NotFound => raise Fail (W.toString w
-      ^ " no constraint")
+  in  fn w => W.Map.lookup (map, w)
+        handle NotFound => raise impossible (W.toString w ^ " no constraint")
   end
 
 (* datatype demand = Fin of int | Inf *)
@@ -500,21 +513,25 @@ fun webDemand (
       val (gpsizes, fpsizes) =
         foldr (propagateSize (gprestr, fprestr)) (emptyM, emptyM) components
 
-      val () = LOG (fn()=>(
+      val () = LOG (fn out => (
         W.Map.appi (fn (w, i) =>
-          app print [W.toString w, "GP Restriction=", Int.toString i, "\n\n"]
+          app (fn s => TextIO.output (out, s))
+            [W.toString w, "GP Restriction=", Int.toString i, "\n\n"]
         ) gprestr;
         W.Map.appi (fn (w, i) =>
-          app print [W.toString w, "FP Restriction=", Int.toString i, "\n\n"]
+          app (fn s => TextIO.output (out, s))
+            [W.toString w, "FP Restriction=", Int.toString i, "\n\n"]
         ) fprestr
       ))
 
-      val () = LOG (fn()=>(
+      val () = LOG (fn out => (
         W.Map.appi (fn (w, i) =>
-          app print [W.toString w, "GP Size=", Int.toString i, "\n\n"]
+          app (fn s => TextIO.output (out, s))
+            [W.toString w, "GP Size=", Int.toString i, "\n\n"]
         ) gpsizes;
         W.Map.appi (fn (w, i) =>
-          app print [W.toString w, "FP Size=", Int.toString i, "\n\n"]
+          app (fn s => TextIO.output (out, s))
+            [W.toString w, "FP Size=", Int.toString i, "\n\n"]
         ) fpsizes
       ))
 

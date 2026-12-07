@@ -132,9 +132,9 @@ structure ClosureDecision = struct
   fun closureToS (Closure {code, env}) =
     concat [codeToS code, "(", envToS env, "...)"]
 
-  fun dump (T { repr, allo, heap }, syn) =
+  fun dumpTo (out, T { repr, allo, heap }, syn) =
     let
-      val p = app print
+      val p = app (fn s => TextIO.output (out, s))
       val cwm = String.concatWithMap
       val tyToS = CPSUtil.ctyToString
       fun printSlot (indent, slot, printed) =
@@ -198,9 +198,11 @@ structure ClosureDecision = struct
     in
       Vector.app printGroup (S.groups syn)
     end
-  fun dumpOne (T { repr, allo, heap }, syn, grp) =
+  fun dump (dec, syn) = dumpTo (TextIO.stdOut, dec, syn)
+
+  fun dumpOneTo (out, T { repr, allo, heap }, syn, grp) =
     let
-      val p = app print
+      val p = app (fn s => TextIO.output (out, s))
       val cwm = String.concatWithMap
       val tyToS = CPSUtil.ctyToString
       fun printSlot (indent, slot, printed) =
@@ -264,6 +266,8 @@ structure ClosureDecision = struct
     in
       printGroup grp
     end
+
+  fun dumpOne (dec, syn, grp) = dumpOneTo (TextIO.stdOut, dec, syn, grp)
 
 end
 

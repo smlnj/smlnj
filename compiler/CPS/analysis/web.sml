@@ -45,6 +45,7 @@ structure Web :> sig
 
   val toString : t -> string
 
+  val dumpTo   : TextIO.outstream * ctx -> unit
   val dump     : ctx -> unit
   val dump'    : t   -> unit
 
@@ -475,10 +476,12 @@ end = struct
         ]
     end
 
-  fun dump (Ctx { webs, ... }) = (
-    Vector.appi (print o infoToString) webs;
-    print (stats webs); print "\n"
+  fun dumpTo (out, Ctx { webs, ... }) = (
+    Vector.appi (fn info => TextIO.output (out, infoToString info)) webs;
+    TextIO.output (out, stats webs ^ "\n")
   )
+
+  fun dump ctx = dumpTo (TextIO.stdOut, ctx)
 
   fun dump' (T { webs, ... }) = (
     Vector.appi (print o infoToString) webs;

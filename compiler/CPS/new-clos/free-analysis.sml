@@ -8,6 +8,9 @@
 
 local
 
+fun impossible message =
+  ClosureUtil.impossible ("free-analysis", message)
+
 (* shorthands *)
 structure CF   = ControlFlow
 structure LV   = LambdaVar
@@ -77,7 +80,8 @@ end = struct
                 else CPS.KNOWN_REC
           | funkind (escaping, (_, name, _, _, _)) =
               if LS.member (escaping, name) then
-                raise Fail "escaping-fun has zero cont, free-analysis.sml"
+                raise impossible
+                  "escaping-fun has zero cont, free-analysis.sml"
               else
                 CPS.KNOWN_TAIL
         fun function (active, (fk, name, args, tys, body)) =
@@ -210,7 +214,8 @@ end = struct
   (* merge two sets of free vars with uses counted only when both branches use
    * them, otherwise the uses are counted as occurring at sn. *)
   fun mergeIntersect (sn: sn, l1: ltmap, l2: ltmap): ltmap =
-    let fun merge (NONE, NONE) = raise Fail "impossible"
+    let fun merge (NONE, NONE) =
+              raise impossible "merge: key absent from both input maps"
           | merge (SOME _, NONE) = SOME (IS.singleton sn)
           | merge (NONE, SOME _) = SOME (IS.singleton sn)
           | merge (SOME use1, SOME use2) =
@@ -226,7 +231,8 @@ end = struct
    * inherits the uses from the `useful` map; if the variable is not in the
    * `useful` set, its uses are removed. *)
   fun mergeOverride (sn: sn, useful: ltmap, useless: ltmap): ltmap =
-    let fun merge (NONE, NONE) = raise Fail "impossible"
+    let fun merge (NONE, NONE) =
+              raise impossible "merge: key absent from both input maps"
           | merge (SOME useful, _) = SOME useful
           | merge (NONE, SOME _) = SOME (IS.singleton sn)
     in  LM.mergeWith merge (useful, useless)
@@ -456,8 +462,12 @@ end = struct
           foldl (fn (CF.Graph { fmap, kmap, ... }, (fm, km)) =>
             (union (fmap, fm), union (kmap, km))
           ) (CPS.FunMap.empty, CPS.FunMap.empty) graphs
-        val fvtbl = CPS.FunTbl.mkTable (S.numFuns syn, Fail "fvtbl")
-        val sntbl = CPS.FunTbl.mkTable (S.numFuns syn, Fail "sntbl")
+        val fvtbl =
+          CPS.FunTbl.mkTable (S.numFuns syn,
+            impossible "analyze: missing free-variable entry")
+        val sntbl =
+          CPS.FunTbl.mkTable (S.numFuns syn,
+            impossible "analyze: missing stage number")
         val known = S.foldF syn (fn ((fk, name, _, _, _), known) =>
           if isKnown fk then LS.add (known, name) else known) LS.empty
         val ekfuns = ref LS.empty
@@ -470,7 +480,8 @@ end = struct
                   handle NotFound => raise NotFound
         val _ =
           freefix (fvtbl, sntbl, fmap, kmap, mark) 0 LV.Map.empty false top
-        (*>DEBUG
+        (* Stage-based free variables need not equal syntactic free variables.
+         * This old comparison is not a valid assertion for the current IR.
         val () = S.appF syn (fn f =>
           let val { fv, lv, sz, fs, ... } = CPS.FunTbl.lookup fvtbl f
                                    handle e => (print (LV.lvarName (#2f)); raise e)
@@ -490,7 +501,7 @@ end = struct
                     "  nfree=[",
                     String.concatWithMap "," LV.lvarName nfree,
                     "]\n"
-                  ]; raise Fail "!!")
+                  ]; raise impossible "!!")
           in  ()
           end
         )

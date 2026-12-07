@@ -8,6 +8,9 @@
 
 local
 
+fun impossible message =
+  ClosureUtil.impossible ("decide-closure", message)
+
 (* synonyms *)
 structure LV   = LambdaVar
 structure LM   = LV.Map
@@ -114,7 +117,8 @@ fun partBindings (fl: CPS.function list) =
                                               h(r,el,kl,rl,fe::cl,fe::jl)
         | h((fe as (CPS.KNOWN_TAIL,_,_,_,_))::r,el,kl,rl,cl,jl) =
                                               h(r,el,fe::kl,rl,cl,jl)
-        | h(_::r,el,kl,rl,cl,jl) = raise Fail "partBindings in closure phase 231"
+        | h(_::r,el,kl,rl,cl,jl) =
+            raise impossible "partBindings in closure phase 231"
         | h([],el,kl,rl,cl,jl) =
             { escapeB=el, knownB=kl, recB=rl, contB=cl, jumpB=jl }
   in  h(fl,[],[],[],[],[])
@@ -145,7 +149,7 @@ fun isFltSlot (D.Var (_, ty)) = isFloatTy ty
   | isFltSlot _ = false
 
 fun isEnv (D.EnvID e) = SOME e
-  | isEnv (D.ExpandAny _) = raise Fail "unresolved expand-any"
+  | isEnv (D.ExpandAny _) = raise impossible "unresolved expand-any"
   | isEnv _ = NONE
 
 fun isSmallObj (CPS.FLTt _) = true
@@ -160,7 +164,7 @@ fun convArity (WC.Boxed _) = (1, 0)
           else
             (length gps, length fps)
       end
-  | convArity WC.FirstOrder = raise Fail "first order as an argument"
+  | convArity WC.FirstOrder = raise impossible "first order as an argument"
 
 (* reglimit *)
 fun numgp (webconvV: LV.lvar -> WC.t) =
@@ -169,7 +173,7 @@ fun numgp (webconvV: LV.lvar -> WC.t) =
         | num (m, x::xs, ty::tys) =
             if isFloatTy ty then num (m, xs, tys) else num (m - 1, xs, tys)
         | num (m, [], []) = m
-        | num ((_, [], _) | (_, _, [])) = raise Fail "unequal args tys"
+        | num ((_, [], _) | (_, _, [])) = raise impossible "unequal args tys"
   in  num
   end
 
@@ -179,7 +183,7 @@ fun numfp (webconvV: LV.lvar -> WC.t) =
         | num (m, x::xs, ty::tys) =
             if isFloatTy ty then num (m - 1, xs, tys) else num (m, xs, tys)
         | num (m, [], []) = m
-        | num ((_, [], _) | (_, _, [])) = raise Fail "unequal args tys"
+        | num ((_, [], _) | (_, _, [])) = raise impossible "unequal args tys"
   in  num
   end
 
@@ -259,7 +263,7 @@ fun calleeSaves (v, ty, conv, includeCode) =
           List.mapi (fn (i, ty) => D.Expand (v, i, ty)) slots
      | WC.Spread { needscode=false, slots } =>
         List.mapi (fn (i, ty) => D.Expand (v, i, ty)) slots
-     | _ => raise Fail "No callee save for continuation web?"
+     | _ => raise impossible "No callee save for continuation web?"
 
 fun freeAnalysis (
   free: ltmap,
@@ -273,7 +277,8 @@ fun freeAnalysis (
                 let val D.Closure {code, env} = CPS.FunMap.lookup (repr, f)
                 in  case env
                       of D.Boxed e => [D.EnvID e]
-                       | D.FlatAny _ => raise Fail "not used"
+                       | D.FlatAny _ =>
+                           raise impossible "unresolved FlatAny environment"
                        | D.Flat slots => clean slots
                 end
             | (NONE, ty as CPS.CNTt _) => calleeSaves (v, ty, webconvV v, true)
@@ -291,18 +296,18 @@ fun freeAnalysis (
 (****************************************************************************
  * Logging facilities                                                       *
  ****************************************************************************)
-fun LOG f = if !CGoptions.comment then (f (); ()) else ()
-fun LOG _ = ()
-val say  = Control.Print.say
-  : string -> unit
-val say' = app say
-  : string list -> unit
-fun sayln lst = (say' lst; say "\n")
-fun saylist p l = (app (fn x => (say " "; p x)) l; say "\n")
-fun saylist' l = say (String.concatWith "," l)
-val _ = sayln : string list -> unit
-val _ = saylist : ('a -> unit) -> 'a list -> unit
-val _ = saylist' : string list -> unit
+val LOG = ClosureUtil.DEBUG
+fun say (out, text) = TextIO.output (out, text)
+val _ = say : TextIO.outstream * string -> unit
+fun say' (out, texts) = app (fn text => say (out, text)) texts
+val _ = say' : TextIO.outstream * string list -> unit
+fun sayln (out, texts) = (say' (out, texts); say (out, "\n"))
+fun saylist (out, p, xs) =
+  (app (fn x => (say (out, " "); p x)) xs; say (out, "\n"))
+fun saylist' (out, xs) = say (out, String.concatWith "," xs)
+val _ = sayln : TextIO.outstream * string list -> unit
+val _ = saylist : TextIO.outstream * ('a -> unit) * 'a list -> unit
+val _ = saylist' : TextIO.outstream * string list -> unit
 
 val iStr = Int.toString
   : int -> string
@@ -311,46 +316,43 @@ val uStr = (String.concatWithMap "," iStr) o IS.toList
 val vStr = LV.lvarName
   : CPS.lvar -> string
 
-val sayV = say o vStr
-  : CPS.lvar -> unit
-val sayVs = saylist sayV
-  : CPS.lvar list -> unit
-fun sayFV (v, use) = say' ["(", vStr v, ", ", uStr use, ")"]
-val _ = sayFV
-  : vnum -> unit
-val sayFVs = saylist sayFV
-  : vnum list -> unit
-val sayVal = say o PPCps.value2str
-  : CPS.value -> unit
-val sayVals = saylist sayVal
-  : CPS.value list -> unit
+fun sayV (out, v) = say (out, vStr v)
+val _ = sayV : TextIO.outstream * CPS.lvar -> unit
+fun sayVs (out, vs) = saylist (out, fn v => sayV (out, v), vs)
+val _ = sayVs : TextIO.outstream * CPS.lvar list -> unit
+fun sayFV (out, (v, uses)) =
+  say' (out, ["(", vStr v, ", ", uStr uses, ")"])
+val _ = sayFV : TextIO.outstream * vnum -> unit
+fun sayFVs (out, vs) = saylist (out, fn v => sayFV (out, v), vs)
+val _ = sayFVs : TextIO.outstream * vnum list -> unit
+fun sayVal (out, v) = say (out, PPCps.value2str v)
+val _ = sayVal : TextIO.outstream * CPS.value -> unit
+fun sayVals (out, vs) = saylist (out, fn v => sayVal (out, v), vs)
+val _ = sayVals : TextIO.outstream * CPS.value list -> unit
 
-fun nl () = (say "\n"; ())
-val _ = nl
-  : unit -> unit
+fun sayF (out, f: CPS.function) = sayV (out, #2 f)
+val _ = sayF : TextIO.outstream * CPS.function -> unit
+fun sayFs (out, fs) = saylist (out, fn f => sayF (out, f), fs)
+val _ = sayFs : TextIO.outstream * CPS.function list -> unit
+fun sayVSet (out, vs) = sayVs (out, LS.toList vs)
+val _ = sayVSet : TextIO.outstream * LS.set -> unit
+fun sayFVMap (out, m) =
+  (LM.appi (fn v => (say (out, " "); sayFV (out, v))) m; say (out, "\n"))
+val _ = sayFVMap : TextIO.outstream * ltmap -> unit
 
-val sayF = sayV o (#2: CPS.function -> CPS.lvar)
-  : CPS.function -> unit
-val sayFs = saylist sayF
-  : CPS.function list -> unit
-val sayVSet = sayVs o LS.toList
-  : LS.set -> unit
-val sayFVMap = nl o LM.appi (fn (v, u) => (say " "; sayFV (v, u)))
-  : ltmap -> unit
-
-fun saySl (v, uses) =
-  say' ["(", D.slotToString v, ", ", uStr uses, ")"]
-val _ = saySl
-  : vnum' -> unit
-val saySls = saylist saySl
-  : vnum' list -> unit
-val saySls' = saylist (say o D.slotToString)
-  : D.slot list -> unit
-val saySlSet = saySls' o SS.toList
-  : SS.set -> unit
-val saySlMap = nl o SM.appi (fn (s, u) => (say " "; saySl (s, u)))
-  : ltmap' -> unit
-
+fun saySl (out, (v, uses)) =
+  say' (out, ["(", D.slotToString v, ", ", uStr uses, ")"])
+val _ = saySl : TextIO.outstream * vnum' -> unit
+fun saySls (out, vs) = saylist (out, fn v => saySl (out, v), vs)
+val _ = saySls : TextIO.outstream * vnum' list -> unit
+fun saySls' (out, vs) =
+  saylist (out, fn v => say (out, D.slotToString v), vs)
+val _ = saySls' : TextIO.outstream * D.slot list -> unit
+fun saySlSet (out, vs) = saySls' (out, SS.toList vs)
+val _ = saySlSet : TextIO.outstream * SS.set -> unit
+fun saySlMap (out, m) =
+  (SM.appi (fn v => (say (out, " "); saySl (out, v))) m; say (out, "\n"))
+val _ = saySlMap : TextIO.outstream * ltmap' -> unit
 
 (****************************************************************************
  * Spilling                                                                 *
@@ -362,10 +364,10 @@ fun slotRepr (D.EnvID env)  = (1, D.EnvID.unwrap env, 0)
   | slotRepr (D.Var (v, CPS.CNTt _)) = (1, v, 0)
   | slotRepr (D.Var (v, _)) = (0, v, 0)
   | slotRepr (D.Expand (v, i, _)) = (1, v, i + 1)
-  | slotRepr (D.ExpandAny _) = raise Fail "unused"
+  | slotRepr (D.ExpandAny _) = raise impossible "unused"
   | slotRepr (D.Code (_, f, _, _, _)) = (0, f, 0)
-  | slotRepr D.NullGP = raise Fail "nullgp in record"
-  | slotRepr D.NullFP = raise Fail "nullfp in record"
+  | slotRepr D.NullGP = raise impossible "nullgp in record"
+  | slotRepr D.NullFP = raise impossible "nullfp in record"
 
 (* sort by fut, if tied maintain input order. This function is used in
  * merging overlapping intervals *)
@@ -480,7 +482,7 @@ fun sortlud3 (l, vl, sn) =
         let val remain = lutOf uses - sn + 1(* life remaining -- how soon to die *)
             (* val nextuse = *)
             (*   case IS.find (fn s => s >= sn) uses *)
-            (*     of NONE => raise Fail "not live in current SN" *)
+            (*     of NONE => raise impossible "not live in current SN" *)
             (*      | SOME s => s *)
             (* val gap = nextuse - sn *)
             (* val freq = IS.foldl (fn (s, count) => *)
@@ -492,12 +494,13 @@ fun sortlud3 (l, vl, sn) =
             (* val inreg = SS.member (vl, v) *)
             val density = real (IS.numItems uses) / real remain
             val density = if density <= 0.7 then 0.0 else (
-              LOG (fn()=>(
-              say "#uses: "; say (iStr (IS.numItems uses)); say " #remain: ";
-              say (iStr remain); nl();
-              say "density: "; saySl vnum;
-              say (Real.fmt (StringCvt.FIX (SOME 3)) density);
-              nl()));
+              LOG (fn out => (
+                say (out, "#uses: "); say (out, (iStr (IS.numItems uses)));
+                say (out, " #remain: ");
+                say (out, (iStr remain)); say (out, "\n");
+                say (out, "density: "); saySl (out, vnum);
+                say (out, (Real.fmt (StringCvt.FIX (SOME 3)) density));
+                say (out, "\n")));
               density
             )
         in  (vnum, density, numeric (v, uses), v)
@@ -604,7 +607,7 @@ fun allReachableCores (heap, slots) : SS.set =
             else
               scanReachable (todos, SS.add (reachable, slot))
         | scanReachable (D.ExpandAny _ :: todos, reachable) =
-            raise Fail "not used"
+            raise impossible "unresolved FlatAny environment"
   in  scanReachable (slots, SS.empty)
   end
 
@@ -631,14 +634,15 @@ fun fetchSafeRecords (heap, lives, fetchUpTo, slots: D.slot list)
                   val (envs, _) = partitionMap isEnv slots
                   fun isSafeForSpace slots =
                     let val reachable = allReachableCores (heap, slots)
-                        val _ = LOG(fn() => (
-                          say "all reachable: "; saySlSet reachable
+                        val _ = LOG(fn out => (
+                          say (out, "all reachable: ");
+                          saySlSet (out, reachable)
                         ))
                     in  SS.isSubset (reachable, lives)
                     end
-                  val _ = LOG(fn()=> (
-                    say "all lives: "; saySlSet lives;
-                    say " slots: "; saySls' slots))
+                  val _ = LOG(fn out => (
+                    say (out, "all lives: "); saySlSet (out, lives);
+                    say (out, " slots: "); saySls' (out, slots)))
                   val result =
                     if isSafeForSpace slots
                       then ((depth, (e, record)) :: result)
@@ -673,11 +677,12 @@ fun fetchClosures (
           (case env
              of D.Boxed e => D.EnvID e :: slots
               | D.Flat s  => s @ slots
-              | D.FlatAny _ => raise Fail "not used")
+              | D.FlatAny _ =>
+                  raise impossible "unresolved FlatAny environment")
         ) [] closures
-      val _ = LOG(fn()=> (
-        say "all lives: "; saySlSet lives;
-        say "parentSlots: "; saySls' parentSlots))
+      val _ = LOG(fn out => (
+        say (out, "all lives: "); saySlSet (out, lives);
+        say (out, "parentSlots: "); saySls' (out, parentSlots)))
       val records = fetchSafeRecords (heap, lives, 4, parentSlots)
       fun fblock (_, D.RawBlock _) = true
         | fblock (_, D.Record   _) = false
@@ -846,14 +851,14 @@ fun fillbase (base: D.slot list, values: SS.set) =
             scan (base, values, slot :: result)
         | scan (slot :: base, values, result) =
             scan (base, values, slot :: result)
-        | scan ([], _, _) = raise Fail "fillbase not enough slots"
+        | scan ([], _, _) = raise impossible "fillbase not enough slots"
   in  scan (base, sortslots values, [])
   end
 
 (* `partnull base` returns (left, right) such that left ends with one Null and
  * right are all Nulls, and left @ right = base. *)
 fun partnull (base: D.slot list) =
-  let fun scan ([], _) = raise Fail "partnull no empty slots"
+  let fun scan ([], _) = raise impossible "partnull no empty slots"
         | scan ((n as (D.NullGP|D.NullFP)) :: base, head) =
             (rev (n :: head), base)
         | scan (slot :: base, head) = scan (base, slot :: head)
@@ -865,7 +870,7 @@ fun partnull (base: D.slot list) =
  ****************************************************************************)
 fun insertEnv (heap: D.heap, env: D.EnvID.t, content: D.slot list): D.heap =
   let fun part ((D.NullGP|D.NullFP) :: content, gp, ut, fp, envs, exps) =
-            raise Fail "null in record"
+            raise impossible "null in record"
         | part ((slot as D.Var (_, ty)) :: content, gp, ut, fp, envs, exps) =
             if isMLTy ty then
               part (content, slot :: gp, ut, fp, envs, exps)
@@ -874,7 +879,7 @@ fun insertEnv (heap: D.heap, env: D.EnvID.t, content: D.slot list): D.heap =
             else if isUntaggedIntTy ty then
               part (content, gp, slot :: ut, fp, envs, exps)
             else
-              raise Fail "impossible"
+              raise impossible "insertEnv: unsupported slot type"
         | part ((slot as D.Expand (_, _, ty)) :: content, gp, ut, fp, envs, exps) =
             if isMLTy ty then
               part (content, gp, ut, fp, envs, slot :: exps)
@@ -883,7 +888,7 @@ fun insertEnv (heap: D.heap, env: D.EnvID.t, content: D.slot list): D.heap =
             else if isUntaggedIntTy ty then
               part (content, gp, slot :: ut, fp, envs, exps)
             else
-              raise Fail "impossible"
+              raise impossible "insertEnv: unsupported slot type"
         | part ((slot as D.EnvID _) :: content, gp, ut, fp, envs, exps) =
             part (content, gp, ut, fp, slot :: envs, exps)
         | part (slot :: content, gp, ut, fp, envs, exps) =
@@ -896,7 +901,7 @@ fun insertEnv (heap: D.heap, env: D.EnvID.t, content: D.slot list): D.heap =
           of (gp, [], [], envs, exps) => D.Record (gp @ exps @ envs, false)
            | ([], vars, [], [], []) => D.RawBlock (vars, CPS.RK_RAWBLOCK)
            | ([], [], vars, [], []) => D.RawBlock (vars, CPS.RK_RAWBLOCK)
-           | _ => raise Fail "mixed record"
+           | _ => raise impossible "mixed record"
 
   in  EM.insert (heap, env, object)
   end
@@ -904,16 +909,18 @@ fun insertEnv (heap: D.heap, env: D.EnvID.t, content: D.slot list): D.heap =
 fun partLayer (content: ltmap', closures: (D.EnvID.t * SS.set) list)
   : ltmap' * (D.EnvID.t * SS.set) list =
   let fun findReuse (set, (env, content) :: rest) = (
-            LOG (fn () => (
-              say "  findReuse: looking "; say (D.EnvID.toString env); say " ... "
+            LOG (fn out => (
+              say (out, "  findReuse: looking ");
+              say (out, (D.EnvID.toString env));
+              say (out, " ... ")
             ));
             if SS.isSubset (set, content) then
-              (LOG (fn () => say "hit\n"); SOME env)
+              (LOG (fn out => say (out, "hit\n")); SOME env)
             else
-              (LOG (fn () => say "miss\n"); findReuse (set, rest))
+              (LOG (fn out => say (out, "miss\n")); findReuse (set, rest))
           )
         | findReuse (set, []) =
-          (LOG (fn () => say "  findReuse: NONE\n"); NONE)
+          (LOG (fn out => say (out, "  findReuse: NONE\n")); NONE)
 
       fun isTooSmall n = n <= 2
 
@@ -943,7 +950,8 @@ fun partLayer (content: ltmap', closures: (D.EnvID.t * SS.set) list)
                   in  layer (rest, i, [(v, uses)], topFV, groups)
                   end
             end
-      and enterGroup ([], topFV, groups) = raise Fail "impossible"
+      and enterGroup ([], topFV, groups) =
+            raise impossible "enterGroup: empty function group"
         | enterGroup (fvs, topFV, groups) =
             if isTooSmall (length fvs) then (* too small *)
               (foldl SM.insert' topFV fvs, groups)
@@ -965,13 +973,15 @@ fun partLayer (content: ltmap', closures: (D.EnvID.t * SS.set) list)
         case sortlud0 (listS content)
           of [] => (SM.empty, [])
            | lst as ((_, uses)::_) => firstLayer (lst, lutOf uses, SM.empty)
-      val () = LOG(fn()=>
+      val () = LOG(fn out =>
         case groups
           of [] => ()
            | _  =>
-              (say "*** sharing triggered: \n";
-               say "  FV:"; saySlMap topFV;
-               say "  Gr:"; saylist (saySlSet o #2) groups))
+              (say (out, "*** sharing triggered: \n");
+               say (out, "  FV:"); saySlMap (out, topFV);
+               say (out, "  Gr:");
+               saylist
+                 (out, fn (_, slots) => saySlSet (out, slots), groups)))
   in  (topFV, groups)
   end
 
@@ -994,11 +1004,14 @@ fun buildLayer (topFV: ltmap', groups: (D.EnvID.t * SS.set) list)
           of [] => []
            | (v, uses)::rest => mergeOverlap (rest, [v], lutOf uses, [])
 
-      val () = LOG(fn()=>(
-        say "Heap:\n";
-        saySlMap topFV;
-        say "intervals:\n";
-        saylist (fn lst => (say " "; saySls' lst)) intervals
+      val () = LOG(fn out =>(
+        say (out, "Heap:\n");
+        saySlMap (out, topFV);
+        say (out, "intervals:\n");
+        saylist (out,
+          (fn lst => (say (out, " "); saySls' (out, lst))),
+          intervals
+        )
       ))
 
       fun isTooSmall n = n <= 1
@@ -1015,15 +1028,22 @@ fun buildLayer (topFV: ltmap', groups: (D.EnvID.t * SS.set) list)
               end
 
       val (topFV, groups') = nest (intervals, [])
-      val () = LOG(fn()=>(
-        say "topFV:\n";
-        saySls' topFV;
-        say "lut groups:\n";
-        saylist (fn (env, lst) => (say " "; say (D.EnvID.toString env);
-                                   say ": "; saySlSet lst)) groups;
-        say "nest groups:\n";
-        saylist (fn (env, lst) => (say " "; say (D.EnvID.toString env);
-                                   say ": "; saySlSet lst)) groups'
+      val () = LOG(fn out =>(
+        say (out, "topFV:\n");
+        saySls' (out, topFV);
+        say (out, "lut groups:\n");
+        saylist (out, fn (env, lst) => (
+          say (out, " ");
+          say (out, (D.EnvID.toString env));
+          say (out, ": ");
+          saySlSet (out, lst)
+        ), groups);
+        say (out, "nest groups:\n");
+        saylist (out, fn (env, lst) => (
+          say (out, " ");
+          say (out, (D.EnvID.toString env));
+          say (out, ": "); saySlSet (out, lst)
+        ), groups')
       ))
 
   in  (rev topFV, groups@groups')
@@ -1151,22 +1171,25 @@ end = struct
                                            KNOWN_TAIL or KNOWN_REC) *)
     webconv   : Web.t -> WebConvention.t (* spreading decision *)
   ) : D.closure list * D.t =
-    let val _ = LOG (fn()=> (
-          say "BEGINNING.\nFunctions: ";
-          sayFs bindings;
-          say "Current cont: ";
-          (case returnCNT of NONE => say "None" | SOME x => sayV x);
-          say "\n";
-          say "parent CSg: "; saySls' parentCSg;
-          say "parent CSf: "; saySls' parentCSf;
-          say "closures: "; saylist (say o D.closureToS) closures;
-          say "\n"))
+    let val _ = LOG (fn out => (
+          say (out, "BEGINNING.\nFunctions: ");
+          sayFs (out, bindings);
+          say (out, "Current cont: ");
+          (case returnCNT
+             of NONE => say (out, "None")
+              | SOME x => sayV (out, x));
+          say (out, "\n");
+          say (out, "parent CSg: "); saySls' (out, parentCSg);
+          say (out, "parent CSf: "); saySls' (out, parentCSf);
+          say (out, "closures: ");
+          saylist (out, (fn x => say (out, D.closureToS x)), closures);
+          say (out, "\n")))
 
         (* fun arityW (w: Web.t): int = *)
         (*   case spread (Web.id w) *)
         (*     of Arity.One => 1 *)
         (*      | Arity.Fixed n => n *)
-        (*      | Arity.Any _ => raise Fail "ArityV: Any" *)
+        (*      | Arity.Any _ => raise impossible "ArityV: Any" *)
 
         fun webconvV (v: LV.lvar): WC.t =
           case Web.webOfVar (web, v)
@@ -1193,7 +1216,7 @@ end = struct
              | ([], [], [v], [], [_]) => (CPS.KNOWN_CONT, SOME (#2 v))
              | ([], [], [v], [], [])  => (CPS.CONT, SOME (#2 v))
              | (_, _, [], _, [])      => (CPS.ESCAPE, returnCNT)
-             | _ => raise Fail "assumption violation"
+             | _ => raise impossible "assumption violation"
 
         (********************************************************************
          * Initial processing of known functions                            *
@@ -1230,9 +1253,11 @@ end = struct
                 foldl (fn ({knownFV, otherFV, ...}, (allKnownFV, allOtherFV)) =>
                   (mergeV (knownFV, allKnownFV), mergeV (otherFV, allOtherFV))
                 ) (LM.empty, LM.empty) knownB
-              val _ = LOG(fn()=>(
-                say "allKnownFV: "; sayFVMap allKnownFV; say "\n";
-                say "allOtherFV: "; sayFVMap allOtherFV; say "\n"
+              val _ = LOG(fn out =>(
+                say (out, "allKnownFV: "); sayFVMap (out, allKnownFV);
+                say (out, "\n");
+                say (out, "allOtherFV: "); sayFVMap (out, allOtherFV);
+                say (out, "\n")
               ))
 
               (* adjust the lifetime of all FV *)
@@ -1252,17 +1277,21 @@ end = struct
               ) knownB
           end
 
-          val _ = LOG(fn() => (say "*** Free variables of known functions:\n";
-             app (fn {f, knownFV, otherFV, loopFV, frameSz, innerFs} =>
-               (say "  f="; sayF f; say "\n";
-                say "  loop="; (case loopFV of SOME vs => sayVSet vs
-                                             | NONE => say "NONE\n");
-                say "  known="; sayFVMap knownFV;
-                say "  other="; sayFVMap otherFV;
-                say "  frameSz="; sayln ["(", iStr (#1 frameSz), ",",
-                iStr (#2 frameSz), ")"]; say "\n";
-                say "  innerFs="; sayFs innerFs; say "\n"
-             )) knownB))
+        val _ = LOG(fn out => (
+          say (out, "*** Free variables of known functions:\n");
+          app (fn {f, knownFV, otherFV, loopFV, frameSz, innerFs} => (
+            say (out, "  f="); sayF (out, f); say (out, "\n");
+            say (out, "  loop=");
+            (case loopFV
+               of SOME vs => sayVSet (out, vs)
+                | NONE => say (out, "NONE\n"));
+            say (out, "  known="); sayFVMap (out, knownFV);
+            say (out, "  other="); sayFVMap (out, otherFV);
+            say (out, "  frameSz=");
+            sayln (out, ["(", iStr (#1 frameSz), ",", iStr (#2 frameSz), ")"]);
+            say (out, "\n");
+            say (out, "  innerFs="); sayFs (out, innerFs); say (out, "\n")
+          )) knownB))
 
           (* Calculate closure obligations *)
           val (knownB, isRecursive) = foldr
@@ -1285,10 +1314,10 @@ end = struct
                   val (gpfree, fpfree) =
                     freeAnalysis (free, syn, webconvV, dec)
 
-                  val _ = LOG(fn() => (
-                    say "*** Current Known Free Slots: ";
-                    say "  gpfree="; saySlMap gpfree;
-                    say "  fpfree="; saySlMap fpfree
+                  val _ = LOG(fn out => (
+                    say (out, "*** Current Known Free Slots: ");
+                    say (out, "  gpfree="); saySlMap (out, gpfree);
+                    say (out, "  fpfree="); saySlMap (out, fpfree)
                   ))
 
                   (* for KNOWN_TAIL, the callee-save must stay in registers *)
@@ -1312,12 +1341,13 @@ end = struct
                   fun deeplut (_, set) = lutOf set > sn
                   fun deepfut (_, set) = futOf set > sn
 
-                  val _ = LOG(fn () => (say "*** Current Stage Number: ";
-                    say (iStr sn); say "\n";
-                    say "gpfree: "; saySlMap gpfree;
-                    say "fpfree: "; saySlMap fpfree;
-                    say "returnCSg: "; saySlSet returnCSg;
-                    say "returnCSf: "; saySlSet returnCSf
+                  val _ = LOG(fn out => (
+                    say (out, "*** Current Stage Number: ");
+                    say (out, (iStr sn)); say (out, "\n");
+                    say (out, "gpfree: "); saySlMap (out, gpfree);
+                    say (out, "fpfree: "); saySlMap (out, fpfree);
+                    say (out, "returnCSg: "); saySlSet (out, returnCSg);
+                    say (out, "returnCSf: "); saySlSet (out, returnCSf)
                   ))
 
                   (* for recursive functions, spill things that are not used
@@ -1337,18 +1367,19 @@ end = struct
                                                 SS.addList (reachable, slots))
                                     | _ => reachable
                                (* one-level thinning *)
-                               val () = LOG(fn() => (
-                                 say "reachable: ";
-                                 saySlSet (SM.foldli reach SS.empty gpfree);
-                                 say "gpfree: ";
-                                 saySlMap gpfree
+                               val () = LOG(fn out => (
+                                 say (out, "reachable: ");
+                                 saySlSet
+                                   (out, SM.foldli reach SS.empty gpfree);
+                                 say (out, "gpfree: ");
+                                 saySlMap (out, gpfree)
                                ))
                                val gpfree = removeS' (
                                  SM.foldli reach SS.empty gpfree, gpfree
                                )
-                               val () = LOG(fn() => (
-                                 say "after a level of thinning: ";
-                                 saySlMap gpfree
+                               val () = LOG(fn out => (
+                                 say (out, "after a level of thinning: ");
+                                 saySlMap (out, gpfree)
                                ))
                                (* CONSIDER: find the optimum number of spill *)
                                val gpfreePart =
@@ -1370,9 +1401,9 @@ end = struct
                              (partitionS deepfut gpfree,
                               partitionS deepfut fpfree,
                               isRec)
-                  val _ = LOG(fn() => (
-                    say "*** Current Spilled Known Free Variables: ";
-                    saySlMap gpspill; say "\n"))
+                  val _ = LOG(fn out => (
+                    say (out, "*** Current Spilled Known Free Variables: ");
+                    saySlMap (out, gpspill); say (out, "\n")))
 
                   (* set the register limits *)
                   val (gpmax, fpmax) = (maxgpregs, maxfpregs) (* reglimit *)
@@ -1389,13 +1420,17 @@ end = struct
                   val (gpfree, gpspill) =
                     spillFree (gpfree, gpavail, returnCSg, gpspill)
 
-                  val _ = LOG(fn() => (say "*** Final known frag alloc: \n";
-                    say "gpavail:"; say (iStr gpavail); say "\n";
-                    say "fpavail:"; say (iStr fpavail); say "\n";
-                    say "gpfree:"; saySlSet gpfree;
-                    say "gpspill:"; saySlMap gpspill;
-                    say "fpfree:"; saySlSet fpfree;
-                    say "fpspill:"; saySlMap fpspill; say "\n"))
+                  val _ = LOG(fn out => (
+                    say (out, "*** Final known frag alloc: \n");
+                    say (out, "gpavail:"); say (out, (iStr gpavail));
+                    say (out, "\n");
+                    say (out, "fpavail:"); say (out, (iStr fpavail));
+                    say (out, "\n");
+                    say (out, "gpfree:"); saySlSet (out, gpfree);
+                    say (out, "gpspill:"); saySlMap (out, gpspill);
+                    say (out, "fpfree:"); saySlSet (out, fpfree);
+                    say (out, "fpspill:"); saySlMap (out, fpspill);
+                    say (out, "\n")))
 
               in  if SM.isEmpty gpspill andalso SM.isEmpty fpspill then
                     ({f=f, gpfree=gpfree, fpfree=fpfree, gpspill=gpspill,
@@ -1426,16 +1461,21 @@ end = struct
                  mergeS (fp, fpspill))
           in  foldr collect ([], SM.empty, SM.empty) knownB
           end
-        val _ = LOG(fn() => (say "*** Known functions processed\n";
-          say " gpcollected:"; saySlMap gpcollected; say "\n";
-          say " fpcollected:"; saySlMap fpcollected; say "\n"))
+        val _ = LOG(fn out => (
+          say (out, "*** Known functions processed\n");
+          say (out, " gpcollected:"); saySlMap (out, gpcollected);
+          say (out, "\n");
+          say (out, " fpcollected:"); saySlMap (out, fpcollected);
+          say (out, "\n")))
 
         (**********************************************************************
          * Initial processing of escaping functions                           *
          **********************************************************************)
 
-        val _ = LOG(fn() => (say "*** Escaping functions:";
-          sayFs escapeB; say "\n"))
+        val _ = LOG(fn out => (
+          say (out, "*** Escaping functions:");
+          sayFs (out, escapeB); say (out, "\n"))
+        )
 
         (* get the set of free variables for escaping functions *)
         val (escapeFree, isFrequentlyCalled) =
@@ -1443,8 +1483,8 @@ end = struct
                 let val {fv, fr, ...} = freevars f
                     val sn = stageNum f
                     val freq = fr andalso finalStage (fv, sn)
-                    val () = if freq then LOG (fn()=>(
-                      say' [LV.lvarName (#2 f), " is compressed\n"]
+                    val () = if freq then LOG (fn out =>(
+                      say' (out, [LV.lvarName (#2 f), " is compressed\n"])
                     )) else ()
                 in (mergeV (fv, escapeFree), isFreq orelse freq)
                 end
@@ -1472,14 +1512,19 @@ end = struct
         val gpcollected = mergeS (gpfree, gpcollected)
         val fpcollected = mergeS (fpfree, fpcollected)
 
-        val _ = LOG(fn() => (say "*** Escaping function processed\n";
-          say "gpcollected:"; saySlMap gpcollected;
-          say "fpcollected:"; saySlMap fpcollected; say "\n"))
+        val _ = LOG(fn out => (
+          say (out, "*** Escaping function processed\n");
+          say (out, "gpcollected:"); saySlMap (out, gpcollected);
+          say (out, "fpcollected:"); saySlMap (out, fpcollected);
+          say (out, "\n")))
 
         (**********************************************************************
          * Initial processing of continuations                                *
          **********************************************************************)
-        val _ = LOG(fn() => (say "*** Continuations: "; sayFs contB; say "\n"))
+        val _ = LOG(fn out => (
+          say (out, "*** Continuations: ");
+          sayFs (out, contB); say (out, "\n"))
+        )
 
         val (contB, contFree, adjustCSg, adjustCSf, magicFlag, contSN) =
           let fun collect (f, (contB, contFree, csg, csf, magic, _)) =
@@ -1502,15 +1547,16 @@ end = struct
                                      false)
                                 end)
                          | _ =>
-                             let val _ = LOG(fn() => (
-                                   say " conv="; say (WC.toString (webconvF f));
-                                   say "\n"
+                             let val _ = LOG(fn out => (
+                                   say (out, " conv=");
+                                   say (out, (WC.toString (webconvF f)));
+                                   say (out, "\n")
                                  ))
                                  val (fpslots, gpslots) =
                                    case webconvF f
                                      of WC.Spread {slots, ...} =>
                                           List.partition isFloatTy slots
-                                      | _ => raise Fail "cont no spread?"
+                                      | _ => raise impossible "cont no spread?"
                                  val garity = length gpslots
                                  val farity = length fpslots
                                  val gavail = garity - numCSgpregs
@@ -1536,21 +1582,22 @@ end = struct
          * continuation in the body of a function, but I don't see the
          * significance of it. *)
 
-        val _ = LOG(fn() => (
-          say " contFree="; sayFVMap contFree;
-          say " adjustCSg="; say (iStr adjustCSg);
-          say " adjustCSf="; say (iStr adjustCSf);
-          say " magicFlag="; say (if magicFlag then "true" else "false");
-          say "\n"))
+        val _ = LOG(fn out => (
+          say (out, " contFree="); sayFVMap (out, contFree);
+          say (out, " adjustCSg="); say (out, (iStr adjustCSg));
+          say (out, " adjustCSf="); say (out, (iStr adjustCSf));
+          say (out, " magicFlag=");
+          say (out, (if magicFlag then "true" else "false"));
+          say (out, "\n")))
 
         (* get the true set of free variables for continuation functions *)
         val (gpcallee, fpcallee) =
           freeAnalysis (contFree, syn, webconvV, dec)
 
-        val _ = LOG(fn() => (
-          say " gpcallee="; saySlMap gpcallee;
-          say " fpcallee="; saySlMap fpcallee;
-          say "\n"))
+        val _ = LOG(fn out => (
+          say (out, " gpcallee="); saySlMap (out, gpcallee);
+          say (out, " fpcallee="); saySlMap (out, fpcallee);
+          say (out, "\n")))
 
         (**********************************************************************
          * Gather reachable closures for sharing                              *
@@ -1611,15 +1658,17 @@ end = struct
           in  fpclist @ gpclist
           end
 
-        val () = LOG(fn() => (
-          say "avail closures:\n";
-          saylist (fn (env, _, free) =>
-            (say (D.EnvID.toString env); say ": "; saySlSet free
-          )) gpclist;
-          saylist (fn (env, _, free) =>
-            (say (D.EnvID.toString env); say ": "; saySlSet free
-          )) fpclist;
-          say "\n"
+        val () = LOG(fn out => (
+          say (out, "avail closures:\n");
+          saylist (out, (fn (env, _, free) => (
+            say (out, (D.EnvID.toString env)); say (out, ": ");
+            saySlSet (out, free)
+          )), gpclist);
+          saylist (out, (fn (env, _, free) => (
+            say (out, (D.EnvID.toString env)); say (out, ": ");
+            saySlSet (out, free)
+          )), fpclist);
+          say (out, "\n")
         ))
 
         (* thinning the set of free variables *)
@@ -1630,14 +1679,14 @@ end = struct
            else
              shortenFree (gpcollected, fpcollected, clist)
 
-        val _ = LOG(fn()=> (
-          say "*** Ready to allocate\n";
-          say "  Base GP environment: "; saySls' gpbase;
-          say "  Base FP environment: "; saySls' fpbase;
-          say "  gpcallee="; saySlMap gpcallee;
-          say "  fpcallee="; saySlMap fpcallee;
-          say "  gpcollected="; saySlMap gpcollected;
-          say "  fpcollected="; saySlMap fpcollected
+        val _ = LOG(fn out => (
+          say (out, "*** Ready to allocate\n");
+          say (out, "  Base GP environment: "); saySls' (out, gpbase);
+          say (out, "  Base FP environment: "); saySls' (out, fpbase);
+          say (out, "  gpcallee="); saySlMap (out, gpcallee);
+          say (out, "  fpcallee="); saySlMap (out, fpcallee);
+          say (out, "  gpcollected="); saySlMap (out, gpcollected);
+          say (out, "  fpcollected="); saySlMap (out, fpcollected)
         ))
 
         (**********************************************************************
@@ -1658,12 +1707,13 @@ end = struct
                 end
               else
                 let val (gpfree, fpcallee) = thinFpFree (fpcallee, fpclist)
-                    val _ = LOG (fn()=> (
-                      say " round2 fpcallee="; saySlMap fpcallee;
-                      say " fpclist=";
-                      saylist (fn (env, _, free) =>
-                        (say (D.EnvID.toString env); say " :"; saySlSet free
-                      )) fpclist
+                    val _ = LOG (fn out => (
+                      say (out, " round2 fpcallee="); saySlMap (out, fpcallee);
+                      say (out, " fpclist=");
+                      saylist (out, (fn (env, _, free) => (
+                        say (out, (D.EnvID.toString env)); say (out, " :");
+                        saySlSet (out, free)
+                      )), fpclist)
                     ))
                     val nRequired = SM.numItems fpcallee
                 in  if nRequired <= nAvail then
@@ -1689,10 +1739,10 @@ end = struct
                 end
           end
 
-        val _ = LOG (fn()=> (
-          say "after FP allocation\n gpspill="; saySlMap gpspill;
-          say " fpspill="; saySlMap fpspill;
-          say " fpbase="; saySls' fpbase
+        val _ = LOG (fn out => (
+          say (out, "after FP allocation\n gpspill="); saySlMap (out, gpspill);
+          say (out, " fpspill="); saySlMap (out, fpspill);
+          say (out, " fpbase="); saySls' (out, fpbase)
         ))
 
         (* segregate values *)
@@ -1740,10 +1790,10 @@ end = struct
         val (gpspill, gpbase) =
           let val nRequired = SM.numItems gpcallee
               val nAvail    = numCSgpregs + adjustCSg
-              val _ = LOG (fn()=> (
-                say " round1 nRequired="; say (iStr nRequired);
-                say " nAvail="; say (iStr nAvail);
-                say "\n"
+              val _ = LOG (fn out => (
+                say (out, " round1 nRequired="); say (out, (iStr nRequired));
+                say (out, " nAvail="); say (out, (iStr nAvail));
+                say (out, "\n")
               ))
           in  if nRequired <= nAvail andalso round1cs then
                 let val gp = SS.fromList (SM.listKeys gpcallee)
@@ -1756,13 +1806,16 @@ end = struct
               else
                 let val gpcallee = thinGpFree (gpcallee, gpclist)
                     val nRequired = SM.numItems gpcallee
-                    val _ = LOG (fn()=> (
-                      say " round2 gpcallee="; saySlMap gpcallee;
-                      say " gpclist=";
-                      saylist (fn (env, _, free) =>
-                        (say (D.EnvID.toString env); say " :"; saySlSet free
-                      )) gpclist;
-                      say " nRequired="; say (iStr nRequired); say "\n"
+                    val _ = LOG (fn out => (
+                      say (out, " round2 gpcallee="); saySlMap (out, gpcallee);
+                      say (out, " gpclist=");
+                      saylist (out, (fn (env, _, free) => (
+                        say (out, (D.EnvID.toString env)); say (out, " :");
+                        saySlSet (out, free)
+                      )), gpclist);
+                      say (out, " nRequired=");
+                      say (out, (iStr nRequired));
+                      say (out, "\n")
                     ))
                 in  if nRequired <= nAvail then
                       let val gp = SS.fromList (SM.listKeys gpcallee)
@@ -1791,10 +1844,10 @@ end = struct
                 end
           end
 
-        val _ = LOG(fn()=> (
-          say "*** callee save registers targetted\n";
-          say "  gpbase="; saySls' gpbase; say"\n";
-          say "  fpbase="; saySls' fpbase; say"\n"
+        val _ = LOG(fn out => (
+          say (out, "*** callee save registers targetted\n");
+          say (out, "  gpbase="); saySls' (out, gpbase); say (out, "\n");
+          say (out, "  fpbase="); saySls' (out, fpbase); say (out, "\n")
         ))
 
         (**********************************************************************
@@ -1817,19 +1870,23 @@ end = struct
              | SOME (env, set) =>
                  (gpFree, SOME (env, mergeS (set, utgpcollected)))
 
-        val _ = LOG(fn()=> (
-          say "*** everything that goes on the heap\n";
-          say "  gpFree="; saySlMap gpFree; say"\n";
-          say "  fprawblock=";
-          (case fprawblock of NONE => say "NONE"
-              | SOME (env, content) => (say (D.EnvID.toString env);
-                saySlMap content));
-          say "\n";
-          say "  utrawblock=";
-          (case utrawblock of NONE => say "NONE"
-              | SOME (env, content) => (say (D.EnvID.toString env);
-                saySlMap content));
-          say "\n"
+        val _ = LOG(fn out => (
+          say (out, "*** everything that goes on the heap\n");
+          say (out, "  gpFree="); saySlMap (out, gpFree); say (out, "\n");
+          say (out, "  fprawblock=");
+          (case fprawblock
+             of NONE => say (out, "NONE")
+              | SOME (env, content) =>
+                  (say (out, (D.EnvID.toString env));
+                   saySlMap (out, content)));
+          say (out, "\n");
+          say (out, "  utrawblock=");
+          (case utrawblock
+             of NONE => say (out, "NONE")
+              | SOME (env, content) =>
+                  (say (out, (D.EnvID.toString env));
+                   saySlMap (out, content)));
+          say (out, "\n")
         ))
 
         (* register and allocate the raw blocks; allocate is reversed *)
@@ -1856,9 +1913,9 @@ end = struct
           else
             (thinGpFree (gpFree, gpclist), [])
 
-        val _ = LOG(fn()=> (
-          say "*** thinned version\n";
-          say "  gpFree="; saySlMap gpFree; say"\n"
+        val _ = LOG(fn out => (
+          say (out, "*** thinned version\n");
+          say (out, "  gpFree="); saySlMap (out, gpFree); say (out, "\n")
         ))
 
         (* actually building closures for spilled vars and escaping functions *)
@@ -1873,10 +1930,12 @@ end = struct
                  in  (sharedEnv, closures, allocate, heap)
                  end
 
-        val _ = LOG(fn()=> (
-          say "*** spilledEnv\n";
-          say "  spilledEnv="; case spilledEnv of NONE => say "NONE" | SOME s =>
-          say (D.slotToString s); say"\n"
+        val _ = LOG(fn out => (
+          say (out, "*** spilledEnv\n");
+          say (out, "  spilledEnv=");
+          case spilledEnv
+            of NONE => say (out, "NONE")
+             | SOME s => say (out, (D.slotToString s)); say (out, "\n")
         ))
 
         (**********************************************************************
@@ -1918,13 +1977,14 @@ end = struct
                                code=D.Direct f,
                                env=D.Flat (clean (gpbase @ fpbase))
                              }
-                         | _ => raise Fail "not a cont"
+                         | _ => raise impossible "not a cont"
                 in  map (fn {f, ...} => (f, construct f)) contB
                 end
         val closures = knownClosures @ escapeClosures @ contClosures
-        val _ = LOG(fn()=> (
+        val _ = LOG(fn out => (
           app (fn (f, clo) =>
-            (sayF f; say ": "; say (D.closureToS clo); say"\n")
+            (sayF (out, f); say (out, ": "); say (out, (D.closureToS clo));
+             say (out, "\n"))
           ) closures))
 
         val repr = foldl (fn ((f, clo), repr) =>
@@ -1947,12 +2007,12 @@ end = struct
           case CPS.FunMap.lookup (repr, f)
             of D.Closure { env=D.Flat slots, ... } =>
                  ensureCS (List.partition isMLSlot slots)
-             | _ => raise Fail "fetchCS on non-continuation"
+             | _ => raise impossible "fetchCS on non-continuation"
         and fetchUserCS (dec, f as (_, _, v::_, CPS.CNTt _::_,_)) =
               (List.tabulate (numCSgpregs, fn i => D.Expand (v, i, bogusTy)), [])
           | fetchUserCS (dec, f) =
               (case S.binderOf syn f
-                 of NONE => raise Fail "fetch to the top?"
+                 of NONE => raise impossible "fetch to the top?"
                   | SOME g => fetchCS (dec, g))
         and fetchCS (dec, f as (kind, _, _, _, _)) =
           case kind
@@ -1962,7 +2022,7 @@ end = struct
         fun fetchUserReturn (f as (_, _, v::_, CPS.CNTt _::_, _)) = SOME v
           | fetchUserReturn f =
               (case S.userBinderOf syn f
-                 of NONE => raise Fail "fetch to the top?"
+                 of NONE => raise impossible "fetch to the top?"
                   | SOME g => fetchUserReturn g)
         fun fetchContReturn f = fetchUserReturn (valOf (S.userBinderOf syn f))
         fun fetchReturn f =
@@ -1983,7 +2043,7 @@ end = struct
                     go cls (exp, dec)
                 | go cls (CPS.RECORD (rk, fields, x, exp), dec) =
                     go cls (exp, dec)
-                | go cls (CPS.OFFSET _, dec) = raise Fail "offset"
+                | go cls (CPS.OFFSET _, dec) = raise impossible "offset"
                 | go cls (CPS.APP _, dec) = dec
                 | go cls (fix as CPS.FIX (functions, exp), dec) =
                     let val (cls', dec) = makeEnv (
@@ -1991,12 +2051,14 @@ end = struct
                           bodyCSg, bodyCSf, returnCNT, cls, snum,
                           nfreevars, ekfuns, webconv
                         )
-                        val _ = LOG(fn() => (
-                          say "makeEnv finishes:\n";
-                          D.dumpOne (dec, syn, S.Group.fromExp fix);
-                          say "Current closures:\n";
-                          app (fn clo => (say (D.closureToS clo); say "\n"))
-                            (cls' @ cls)
+                        val _ = LOG(fn out => (
+                          say (out, "makeEnv finishes:\n");
+                          D.dumpOneTo (out, dec, syn, S.Group.fromExp fix);
+                          say (out, "Current closures:\n");
+                          app (fn clo => (
+                            say (out, (D.closureToS clo));
+                            say (out, "\n"))
+                          ) (cls' @ cls)
                         ))
                         val dec = foldl walkF dec functions
                     in  go (cls' @ cls) (exp, dec)

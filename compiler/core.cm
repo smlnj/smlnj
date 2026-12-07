@@ -281,6 +281,7 @@ CPS/main/literals-v3.sml
 CPS/main/normalize-cluster.sml
 CPS/main/spill-fn.sml
 CPS/new-clos/clcontrol.sml
+CPS/new-clos/closure-util.sml
 CPS/new-clos/closure.sml
 CPS/new-clos/control-flow.sml
 CPS/new-clos/convention.sml

@@ -11,6 +11,8 @@ structure Transform :> sig
     : CPS.function * ClosureDecision.t * Web.ctx * SyntacticInfo.t
    -> CPS.function
 end = struct
+  fun impossible message =
+    ClosureUtil.impossible ("transform", message)
   structure D = ClosureDecision
   structure EnvID = D.EnvID
   structure LV = LambdaVar
@@ -80,7 +82,7 @@ end = struct
       ) = if l1 < l2 then p1 else p2 (* prefer right when tied *)
     | mergePath ((Create _, p as Path _) | (p as Path _, Create _)) = p
     | mergePath (Create _, Create _) =
-        raise Fail "There can't be two ways to get to a mut rec func"
+        raise impossible "There can't be two ways to get to a mut rec func"
     | mergePath (Direct, _) = Direct
     | mergePath (_, Direct) = Direct
 
@@ -128,7 +130,7 @@ end = struct
     val isInScope : t * CPS.lvar -> bool
     val pathOf : t * CPS.lvar -> path
 
-    val dump : t -> unit
+    val dump : TextIO.outstream * t -> unit
   end = struct
 
     datatype t = T of {
@@ -178,7 +180,7 @@ end = struct
           protocol=protocol, inscope=inscope, envs=envs }
 
     fun protocolOf (T {protocol, ...}, v) = LV.Map.lookup (protocol, v)
-         handle NotFound => raise Fail ("Not in scope: " ^ LV.lvarName v)
+         handle NotFound => raise impossible ("Not in scope: " ^ LV.lvarName v)
 
     fun isInScope (T {inscope, ...}, v) =
       LV.Set.member (inscope, v)
@@ -188,9 +190,9 @@ end = struct
         of SOME path => path
          | NONE => Direct
 
-    fun dump (T {access, protocol, inscope, envs}) =
+    fun dump (out, T {access, protocol, inscope, envs}) =
       let
-        val p = app print
+        val p = app (fn s => TextIO.output (out, s))
         val cwm = String.concatWithMap
         fun paccess (v, path) =
           p ["  ", LV.lvarName v, " --> ", pathToS path, "\n"]
@@ -212,40 +214,44 @@ end = struct
          of Function { code=_, env=D.Flat slots, knowncode=_, pkg=_ } =>
               (List.sub (slots, i)
                handle Subscript =>
-               raise Fail (concat
-                 ["Invalid expansion #", Int.toString i, " of ", LV.lvarName v,
-                  ": [", String.concatWithMap "," D.slotToString slots, "]"]))
-          | _ => raise Fail (concat ["Invalid expansion: ", LV.lvarName v,
-            " is not a function"]))
-      handle e => (dump t; raise e)
+                 raise impossible (concat [
+                   "Invalid expansion #", Int.toString i, " of ",
+                   LV.lvarName v, ": [",
+                   String.concatWithMap "," D.slotToString slots, "]"
+                 ]))
+          | _ =>
+              raise impossible (concat [
+                "Invalid expansion: ", LV.lvarName v, " is not a function"
+              ]))
+      handle e => (ClosureUtil.DEBUG (fn out => dump (out, t)); raise e)
   end
 
   structure C = Context
 
   type env = C.t * D.t * W.ctx * S.t
 
-  fun dump ((ctx, dec, web, syn): env) = (
-    print "*** Context:\n";
-    C.dump ctx;
-    print "\n*** Decision:\n";
-    D.dump (dec, syn);
-    print "\n*** Web:\n";
-    W.dump web;
-    print "\n***\n"
+  fun dump (out, (ctx, dec, web, syn): env) = (
+    TextIO.output (out, "*** Context:\n");
+    C.dump (out, ctx);
+    TextIO.output (out, "\n*** Decision:\n");
+    D.dumpTo (out, dec, syn);
+    TextIO.output (out, "\n*** Web:\n");
+    W.dumpTo (out, web);
+    TextIO.output (out, "\n***\n")
   )
 
   fun funkindToTy ((CPS.CONT | CPS.KNOWN_CONT), tys) = CPS.CNTt tys
     | funkindToTy _ = CPS.FUNt
 
   fun slotToVar (D.Var (v, _)) = v
-    | slotToVar _ = raise Fail "expect Var of Slot"
+    | slotToVar _ = raise impossible "expect Var of Slot"
 
   fun slotToVal ctx (D.EnvID e) = (CPS.VAR (varOfEnv e), bogusTy)
     | slotToVal ctx (D.Var (v, ty)) = (CPS.VAR v, ty)
     | slotToVal ctx (D.Code f) = (CPS.LABEL (#2 f), CPS.FUNt)
     | slotToVal ctx (D.Expand (v, i, ty)) =
         slotToVal ctx (C.expansionOf (ctx, v, i) handle e => raise e)
-    | slotToVal ctx (D.ExpandAny _) = raise Fail "unresolved any"
+    | slotToVal ctx (D.ExpandAny _) = raise impossible "unresolved any"
     | slotToVal ctx D.NullGP =
         (tagInt 0, CPS.NUMt { sz=Target.defaultIntSz, tag=true })
     | slotToVal ctx D.NullFP = (flt0, CPS.FLTt Target.defaultRealSz)
@@ -264,7 +270,7 @@ end = struct
     | slotToArg ctx (D.Expand (v, i, ty)) =
         slotToArg ctx (C.expansionOf (ctx, v, i) handle e => raise e)
     | slotToArg ctx (D.Code (k, n, _, tys, _)) = (n, funkindToTy (k, tys))
-    | slotToArg ctx (D.ExpandAny _) = raise Fail "unresolved any"
+    | slotToArg ctx (D.ExpandAny _) = raise impossible "unresolved any"
     | slotToArg ctx D.NullGP = (LV.mkLvar (), bogusTy)
     | slotToArg ctx D.NullFP = (LV.mkLvar (), bogusFltTy)
 
@@ -276,7 +282,7 @@ end = struct
           (case env
              of D.Flat slots => map (eraseSlotTy o slotToArg ctx) slots
               | D.Boxed e => [(varOfEnv e, bogusTy)]
-              | D.FlatAny _ => raise Fail "unresolved any")
+              | D.FlatAny _ => raise impossible "unresolved any")
         val codep =
           (case code
              of D.Pointer v => [(v, funty)]
@@ -289,7 +295,7 @@ end = struct
   fun slotToTy (D.EnvID _)  = CPS.PTRt CPS.VPT
     | slotToTy (D.Var   (v, ty)) = ty
     | slotToTy (D.Expand (v, i, ty)) = ty
-    | slotToTy (D.ExpandAny _) = raise Fail "unresolved any"
+    | slotToTy (D.ExpandAny _) = raise impossible "unresolved any"
     | slotToTy (D.Code   f) = funkindToTy (#1 f, #4 f)
     | slotToTy D.NullGP     =  CPS.NUMt { sz=Target.defaultIntSz, tag=true }
     | slotToTy D.NullFP     =  CPS.FLTt Target.defaultRealSz
@@ -306,7 +312,7 @@ end = struct
   fun checkWeb (repr, defs) : unit =
     let val (f, fs) =
           (case Vector.toList defs
-             of [] => raise Fail "empty web"
+             of [] => raise impossible "empty web"
               | (f :: fs) => (f, fs))
         fun getCodeEnv f =
           let val D.Closure {code, env} = CPS.FunMap.lookup (repr, f)
@@ -316,23 +322,25 @@ end = struct
           | checkCode (D.Pointer _, D.Pointer _) = ()
           | checkCode (D.SelectFrom _, D.SelectFrom _) = ()
           | checkCode (D.KnownPointer _, D.KnownPointer _) = ()
-          | checkCode _ = raise Fail "Inconsistent code pointer"
+          | checkCode _ = raise impossible "Inconsistent code pointer"
         fun checkEnv (D.Boxed _, D.Boxed _) = ()
           | checkEnv (D.Flat slots, D.Flat slots2) =
               if List.length slots = List.length slots2
                 then ()
-                else raise Fail "arity"
+                else raise impossible
+                  "checkWeb: inconsistent flat environment arities"
           | checkEnv (D.FlatAny e, D.FlatAny e2) =
               if EnvID.same (e, e2)
                 then ()
-                else raise Fail "FlatAny in a non-trivial web"
-          | checkEnv _ = raise Fail "Flat Boxed"
+                else raise impossible "FlatAny in a non-trivial web"
+          | checkEnv _ = raise impossible "Flat Boxed"
         val (refcode, refenv) = getCodeEnv f
         val () =
           (case (refcode, refenv)
-             of (D.Pointer _, D.Boxed _) => raise Fail "pointer - boxed"
-              | (D.SelectFrom _, D.Flat _) => raise Fail "select - flat"
-              | (D.KnownPointer _, D.Flat _) => raise Fail "known pointer - flat"
+             of (D.Pointer _, D.Boxed _) => raise impossible "pointer - boxed"
+              | (D.SelectFrom _, D.Flat _) => raise impossible "select - flat"
+              | (D.KnownPointer _, D.Flat _) =>
+                  raise impossible "known pointer - flat"
               | _ => ())
     in  List.app (fn g =>
           let val (code, env) = getCodeEnv g
@@ -378,7 +386,7 @@ end = struct
                                  D.Flat
                                    (map (fn s => D.Var (freshLV v, slotToTy s))
                                         slots)
-                            | D.FlatAny _ => raise Fail "unresolved any")
+                            | D.FlatAny _ => raise impossible "unresolved any")
                    in  (kind, code, env, knownCode (web, v))
                    end)
         | NONE =>
@@ -410,8 +418,8 @@ end = struct
               | CPS.CONT => CPS.CONT
               | CPS.ESCAPE => CPS.ESCAPE
               | _ =>
-                  raise Fail ("unexpected known function " ^ LV.lvarName (#2
-                  function)))
+                  raise impossible
+                    ("unexpected known function " ^ LV.lvarName (#2 function)))
     end
 
   datatype argorder
@@ -440,7 +448,8 @@ end = struct
                  Path {
                    base=base, rvia=(final, e, obj)::rvia, final=i, len=len + 1
                  }
-             | Create _ => raise Fail "select create"
+             | Create _ => raise impossible
+                 "accessFrom: cannot select from an unallocated closure"
         fun nexts (e, path, todo) =
           (case EnvID.Map.find (heap, e)
              of SOME (obj as D.Record (slots, _)) =>
@@ -451,7 +460,8 @@ end = struct
                   List.foldri (fn (i, s, todo) =>
                     (s, select (e, obj, path, i)) :: todo
                   ) todo slots
-              | NONE => raise Fail "nexts")
+              | NONE => raise impossible
+                  ("accessFrom: missing environment " ^ EnvID.toString e))
         fun bfs ([], [], access, _) = access
           | bfs ([], next, access, visited) =
               let fun go ([], todo, visited) = (todo, visited)
@@ -471,7 +481,7 @@ end = struct
                      let val todo = (C.expansionOf (ctx, v, i), path) :: todo
                      in  bfs (todo, next, access, visited)
                      end
-                 | D.ExpandAny _ => raise Fail "unresolved expand any"
+                 | D.ExpandAny _ => raise impossible "unresolved expand any"
                  | D.EnvID e =>
                      let val next = (e, path) :: next
                          val access = insert (access, varOfEnv e, path)
@@ -492,11 +502,11 @@ end = struct
         fun slotToKey (D.Var (v, _)) = v
           | slotToKey (D.Expand (v, i, _)) =
               slotToKey (C.expansionOf (ctx, v, i) handle e => raise e)
-          | slotToKey (D.ExpandAny _) = raise Fail "unresolved any"
+          | slotToKey (D.ExpandAny _) = raise impossible "unresolved any"
           | slotToKey (D.EnvID e) = varOfEnv e
-          | slotToKey D.NullGP = raise Fail "unexpected nullgp"
-          | slotToKey D.NullFP = raise Fail "unexpected nullfp"
-          | slotToKey (D.Code _) = raise Fail "unexpected code"
+          | slotToKey D.NullGP = raise impossible "unexpected nullgp"
+          | slotToKey D.NullFP = raise impossible "unexpected nullfp"
+          | slotToKey (D.Code _) = raise impossible "unexpected code"
         val insert = LV.Map.insertWith mergePath
         val slots =
           (case C.protocolOf (ctx, #2 f)
@@ -504,8 +514,9 @@ end = struct
                   (case env
                      of D.Boxed e => [D.EnvID e]
                       | D.Flat slots => slots
-                      | D.FlatAny _ => raise Fail "unresolved any")
-              | Value _ => raise Fail "impossible")
+                      | D.FlatAny _ => raise impossible "unresolved any")
+              | Value _ => raise impossible
+                  "buildAccessMap: expected function protocol")
           handle e => raise e
         val access = accessFrom (ctx, heap, slots)
 
@@ -530,8 +541,9 @@ end = struct
                          * closure records. *)
                         SOME (false, SOME slot)
                     | _ =>
-                        (dump env;
-                         raise Fail ("unexpected repr " ^ LV.lvarName (#2 g))))
+                        (ClosureUtil.DEBUG (fn out => dump (out, env));
+                         raise impossible
+                           ("unexpected repr " ^ LV.lvarName (#2 g))))
               (* REFACTOR: I don't really like the fact that we
                * are getting the name of the shared env via its
                * position. Maybe repr should be a map from
@@ -544,7 +556,8 @@ end = struct
                            Option.map (fn slot =>
                              (case LV.Map.lookup (access, slotToKey slot)
                                 of Create _ =>
-                                     raise Fail "impossible: Create"
+                                     raise impossible
+                                       "unallocated shared environment"
                                  | Path path =>
                                      (slotToKey slot, SOME path)
                                  | Direct =>
@@ -566,7 +579,8 @@ end = struct
                     of ((D.SelectFrom _ | D.KnownPointer _), D.Boxed e) =>
                          addSharedEnv (access, g, e)
                     | (D.Direct _, D.Boxed e) => access
-                    | (_, D.Boxed _) => raise Fail "check this"
+                    | (_, D.Boxed _) => raise impossible
+                       "buildAccessMap: unexpected boxed callee representation"
                     | _ => access
               end
             ) access muts
@@ -599,12 +613,13 @@ end = struct
   fun lookupTy ((_, _, _, syn): env) (value: CPS.value): CPS.cty =
     case value
       of CPS.VAR v => S.typeof syn v
-       | CPS.LABEL _ => raise Fail "label"
+       | CPS.LABEL _ =>
+           raise impossible "lookupTy: unexpected code label before conversion"
        | CPS.NUM {ty, ...} => CPS.NUMt ty
        | CPS.ENUM _ => CPS.ENUMt
        | CPS.REAL {ty, ...} => CPS.FLTt ty
-       | CPS.STRING _ => raise Fail "string"
-       | CPS.VOID => raise Fail "void"
+       | CPS.STRING _ => raise impossible "lookupTy: unexpected string literal"
+       | CPS.VOID => raise impossible "lookupTy: unexpected void value"
 
   fun addtys (env: env) (values: CPS.value list): (CPS.value * CPS.cty) list =
     map (fn v => (v, lookupTy env v)) values
@@ -647,7 +662,7 @@ end = struct
                   | NONE => fields)
             val () =
               if List.null fields then
-                raise Fail "Closure: impossible empty other closure"
+                raise impossible "Closure: impossible empty other closure"
               else ()
             fun hdr cexp =
               CPS.RECORD (CPS.RK_ESCAPE, fields, name, cexp)
@@ -801,7 +816,8 @@ end = struct
                         (case env
                            of D.Boxed e => [(CPS.VAR (varOfEnv e), bogusTy)]
                             | D.Flat slots => map (slotToVal ctx) slots
-                            | D.FlatAny slots => raise Fail "unresolved any")
+                            | D.FlatAny slots =>
+                                raise impossible "unresolved any")
                       val cd =
                         (case (code, knowncode)
                            of (D.Pointer _, SOME f) =>
@@ -821,7 +837,7 @@ end = struct
     : CPS.value list * header * env =
     let val args = expandval (env, values)
         val () = if List.length args <> List.length values then
-                   raise Fail "Expansion different length"
+                   raise impossible "Expansion different length"
                  else
                    ()
         val (hdr, env) = fixaccess (env, args)
@@ -837,7 +853,7 @@ end = struct
     : (CPS.value * CPS.accesspath) list * header * env =
     let val args = expandval (env, values)
         val () = if List.length args <> List.length values then
-                   raise Fail "Expansion different length"
+                   raise impossible "Expansion different length"
                  else
                    ()
         val (hdr, env, fields) = fixrecord (env, rk, args)
@@ -852,12 +868,15 @@ end = struct
             (* CHECKING *)
             val newargs = envargs (ctx, code, environ, kind)
             val () = if List.length newargs <> 1 then
-                       (app print ["selecting to ", LV.lvarName name,
-                                   " expects calling convention: ",
-                                   D.closureToS
-                                     (D.Closure {code=code, env=environ}),
-                                   "\n"];
-                        raise Fail "bad protocol")
+                       (ClosureUtil.DEBUG (fn out =>
+                         app (fn s => TextIO.output (out, s))
+                           ["selecting to ", LV.lvarName name,
+                            " expects calling convention: ",
+                            D.closureToS
+                              (D.Closure {code=code, env=environ}),
+                            "\n"]);
+                        raise impossible
+                          "addvar: expected a single-slot protocol")
                       else
                         ()
             (* END CHECKING *)
@@ -918,7 +937,7 @@ end = struct
           (case env
              of D.Boxed e => ([varOfEnv e], [bogusTy])
               | D.Flat slots => ListPair.unzipMap (slotToArg ctx) slots
-              | D.FlatAny e => raise Fail "unresolved any")
+              | D.FlatAny e => raise impossible "unresolved any")
         val insideenv = env
           (* (case env *)
           (*    of D.Boxed e => D.Boxed e *)
@@ -945,14 +964,16 @@ end = struct
         val (args, tys) =
           (case (fk, argorder (env, #2 f))
              of (CPS.KNOWN, Inverted) => (args @ envs, tys @ envtys)
-              | (CPS.KNOWN, Normal) => raise Fail "impossible"
+              | (CPS.KNOWN, Normal) =>
+                  raise impossible
+                    "closefun: known function needs inverted arguments"
               | (_, Normal) =>
                   (freshLV name :: envs @ args, bogusTy :: envtys @ tys)
               | (_, Inverted) =>
                   (freshLV name :: args @ envs, bogusTy :: tys @ envtys))
-        (* val () = app print ["IN FUNCTION ", LV.lvarName name, "\n"] *)
-        (* val () = C.dump (#1 env) *)
-        (* val () = print "\n" *)
+        val () = ClosureUtil.DEBUG (fn out =>
+          app (fn s => TextIO.output (out, s))
+            ["IN FUNCTION ", LV.lvarName name, "\n"])
     in  (fk, name, args, tys, close (env, body))
     end
   and close (env, cexp as CPS.FIX (bindings, exp)) =
@@ -989,7 +1010,7 @@ end = struct
               closeApp (env, f, args, code, environ, knowncode)
         end
     | close (env as (ctx, dec, web, syn), CPS.APP (label, _, args)) =
-        raise Fail "calling non-var functions"
+        raise impossible "calling non-var functions"
     | close (env, CPS.RECORD (rk, fields, x, exp)) =
         let val (fields, hdr, env) = fixrecord' (env, rk, map #1 fields)
             val env = addvar (env, x, CPS.rPtrTy (List.length fields))
@@ -1000,7 +1021,7 @@ end = struct
             val env = addvar (env, x, ty)
         in  hdr (CPS.SELECT (i, v, x, ty, close (env, exp)))
         end
-    | close (env, CPS.OFFSET _) = raise Fail "Offset"
+    | close (env, CPS.OFFSET _) = raise impossible "Offset"
     | close (env, CPS.SWITCH (v, x, exps)) =
         let val (v, hdr, env) = fixaccess1' (env, v)
         in  hdr (CPS.SWITCH (v, x, map (fn e => close (env, e)) exps))
@@ -1045,7 +1066,7 @@ end = struct
           (case environ
              of D.Boxed e => [(var (varOfEnv e), bogusTy)]
               | D.Flat slots => map (slotToVal ctx) slots
-              | D.FlatAny _ => raise Fail "unresolved any")
+              | D.FlatAny _ => raise impossible "unresolved any")
         val (hdr', env) = fixaccess (env, envargs)
         val args =
           (case argorder (env, f)
@@ -1071,9 +1092,13 @@ end = struct
                    val clos =
                      (case List.sub (envargs, idx)
                         of (CPS.VAR v, _) => v
-                         | _ => raise Fail "selecting from a nonptr")
+                         | _ => raise impossible "selecting from a nonptr")
                    val final =
-                     case selects of [i] => i | _ => raise Fail "fixme"
+                     case selects
+                       of [i] => i
+                        | _ => raise impossible
+                            ("closeApp: expected a single "
+                             ^ "code-pointer selection")
                    val (ctx, hdr') =
                      pathToHdr (env,
                        Path {base=clos, rvia=[], final=final, len=1},
@@ -1123,7 +1148,7 @@ end = struct
                   (case EnvID.Map.lookup (heap, envid)
                      of D.Record (D.Code c :: _, _) =>
                           if not (LV.same (#2 c, #2 raiseExn)) then
-                            raise Fail "reviseDec: code pointer"
+                            raise impossible "reviseDec: code pointer"
                           else
                             heap
                       | D.Record (slots, shared) =>
@@ -1138,16 +1163,14 @@ end = struct
     end
 
   fun transform ((fk, name, args, tys, body): CPS.function, dec, web, syn) =
-    let (*> DEBUG *)
-        val () =
+    let val () = ClosureUtil.DEBUG (fn out =>
           let val D.T { repr, ... } = dec
           in  W.fold (fn (id, t, ()) =>
                 case W.pollution t
                   of W.Escaped => ()
                    | _ => checkWeb (repr, W.defs t)
               ) () web
-          end
-        (*< DEBUG *)
+          end)
         val ctx = C.initial ()
         val (ctx, args, tys) =
           (case (args, tys)
@@ -1165,7 +1188,7 @@ end = struct
                   in  (ctx, link::clos::ret::cs@args,
                             bogusTy::bogusTy::cnt::cstys@tys)
                   end
-              | _ => raise Fail "no return in top level")
+              | _ => raise impossible "no return in top level")
          val env = (ctx, dec, web, syn)
     in  (fk, name, args, tys, close (env, body))
     end
