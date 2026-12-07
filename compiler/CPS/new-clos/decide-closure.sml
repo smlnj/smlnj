@@ -716,6 +716,9 @@ fun fetchFree (heap, env: D.EnvID.t, obj: D.object, NONE: int option) =
 fun finalStage (free: ltmap, sn: snum): bool =
   LM.all (fn uses => lutOf uses <= sn) free
 
+(* Remove captured values that are also reachable through an environment pointer
+ * already in gpfree. clist supplies the list of closures and their reachable
+ * contents. *)
 fun shortenFree (
   gpfree: ltmap',
   fpfree: ltmap',
@@ -868,6 +871,9 @@ fun partnull (base: D.slot list) =
 (****************************************************************************
  * Closure construction                                                     *
  ****************************************************************************)
+(* Partition the fields by runtime representation: scanned ML values and
+ * pointers belong in records, while raw numbers require raw blocks. Padding
+ * slots are only for spread interfaces and must not be allocated here. *)
 fun insertEnv (heap: D.heap, env: D.EnvID.t, content: D.slot list): D.heap =
   let fun part ((D.NullGP|D.NullFP) :: content, gp, ut, fp, envs, exps) =
             raise impossible "null in record"
@@ -1152,23 +1158,33 @@ end = struct
   val unboxedfloat = MachSpec.unboxedFloats
   val spillAreaSz = MachSpec.spillAreaSz
 
+  (* Skip the first, unthinned allocation attempt and try the thinning
+   * alternatives below. Its benefit still needs investigation. *)
   val round1cs = false
 
+  (* We decide one FIX group based on the decisions of other closures in the
+   * enclosing scope.  The work covers register demand to heap layout:
+   * gather the bindings' free values, decide what can stay spread, look for
+   * existing environments to reuse, and allocate objects the remaining values.
+   *
+   * The result extends the global decision maps and returns the closures
+   * available to nested groups. We leave code generation to Transform.
+   *)
   fun makeEnv (
     dec as D.T { repr, allo, heap },
     syn       : S.t,
     web       : Web.ctx,
     group     : S.Group.t,
     bindings  : CPS.function list,     (* functions in the same FIX *)
-    parentSN  : snum,                   (* stage number of enclosing function *)
-    parentCSg : D.slot list,            (* general-purpose callee saves *)
-    parentCSf : D.slot list,            (* floating-point callee saves *)
-    returnCNT : CPS.lvar option,        (* return continuation of enclosing *)
-    closures  : D.closure list,         (* closures that are in scope *)
+    parentSN  : snum,                  (* stage number of enclosing function *)
+    parentCSg : D.slot list,           (* general-purpose callee saves *)
+    parentCSf : D.slot list,           (* floating-point callee saves *)
+    returnCNT : CPS.lvar option,       (* return continuation of enclosing *)
+    closures  : D.closure list,        (* closures that are in scope *)
     stageNum  : CPS.function -> snum,  (* get stage number of a function *)
     freevars  : CPS.function -> fvinfo,(* get free vars of a functino *)
-    isKnownF  : CPS.function -> bool,  (* if a function is KNOWN (but not
-                                           KNOWN_TAIL or KNOWN_REC) *)
+    isKnownF  : CPS.function -> bool,  (* ekfuns: marked across a stage
+                                        * extension by free analysis *)
     webconv   : Web.t -> WebConvention.t (* spreading decision *)
   ) : D.closure list * D.t =
     let val _ = LOG (fn out => (

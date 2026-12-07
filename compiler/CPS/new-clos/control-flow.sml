@@ -29,6 +29,12 @@ fun notP (p: prob): prob = 1.0 - p
 
 val LOG = ClosureUtil.DEBUG
 
+(* A cluster groups user functions for the graph analysis. Its entries are
+ * the points through which control can enter the cluster; its internals are
+ * functions reached within it. Each pair also records the known callees
+ * used in constructing the cluster. Continuation flow is represented later
+ * as stages, so it is not another list of user-function nodes here.
+ *)
 datatype cluster = Cluster of {
   entries: (CPS.function * CPS.function list) list,
   internals: (CPS.function * CPS.function list) list
@@ -251,7 +257,10 @@ end = struct
     end)
 end
 
-(* representation of a graph *)
+(* Representation of a graph *)
+(* A user function is divided into stages, connected by calls, joins, and
+ * branches. A continuation identifies the stage where control resumes.
+ * Free analysis uses the stages to estimate how long captured values live. *)
 datatype graph = Graph of {
   roots: function list,
   nodes: function list,
@@ -277,7 +286,10 @@ and stage = Stage of {
   function: function option ref,
   exp: CPS.cexp,
   recursive: bool,
+    (* Whether this stage is on a recursive path, used to identify values
+     * needed around a loop and functions called frequently. *)
   fixes: CPS.function list list,
+    (* Nested FIX groups in source order. *)
   defGP: LV.Set.set,
   defFP: LV.Set.set,
   useGP: LV.Set.set,

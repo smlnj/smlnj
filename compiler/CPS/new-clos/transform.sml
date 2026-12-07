@@ -113,6 +113,8 @@ end = struct
                 f))]
     | valueToS (Value ty) = concat ["[V (", CPSUtil.ctyToString ty, ")]"]
 
+  (* Decisions are global, but paths and available bindings depend on the
+   * current function and on the selections emitted so far. *)
   structure Context :> sig
     type t
 
@@ -135,9 +137,14 @@ end = struct
 
     datatype t = T of {
       access: path LV.Map.map,
+        (* Paths to captured values from this function's environment. *)
       protocol: value LV.Map.map,
+        (* How each value is expanded into code and environment arguments. *)
       inscope: LV.Set.set,
+        (* Available bindings, which selections need not recreate. *)
       envs: D.object EnvID.Map.map
+        (* Objects whose pointers have been brought into scope. Their fields
+         * can provide additional paths to captured values. *)
     }
 
     fun initial () =
@@ -425,6 +432,13 @@ end = struct
   datatype argorder
     = Normal (* envs before args *) | Inverted (* envs after args *)
 
+  (* The argument order must be chosen the same way at a function definition
+   * and at every call. For a known user function using the inverted
+   * convention, the original arguments precede the environment arguments;
+   * the normal convention puts the environment first. We consult the web
+   * and the converted function kind rather than deciding independently from
+   * the particular value at one call site.
+   *)
   fun argorder (env as (_, _, web, _): env, v): argorder =
     case Option.map W.content (W.webOfVar (web, v))
       of NONE => Normal
@@ -438,6 +452,11 @@ end = struct
   val _ = slotToVar : D.slot -> CPS.lvar
   val _ = slotToVal : C.t -> D.slot -> CPS.value * CPS.cty
 
+  (* Find shortest access paths from the function's environment slots.
+   * We search by selection depth: todo holds the current level, and next
+   * holds environments whose fields belong to the following level. Each
+   * environment is expanded once, including environments shared by several
+   * paths. mergePath chooses between paths to the same value. *)
   fun accessFrom (ctx: C.t, heap: D.heap, slots: D.slot list): path LV.Map.map =
     let val insert = LV.Map.insertWith mergePath
         fun select (e, obj, path, i) =
@@ -463,9 +482,13 @@ end = struct
               | NONE => raise impossible
                   ("accessFrom: missing environment " ^ EnvID.toString e))
         fun bfs ([], [], access, _) = access
+          (* Finish this level, including protocol expansions, before
+           * following another heap selection. *)
           | bfs ([], next, access, visited) =
               let fun go ([], todo, visited) = (todo, visited)
                     | go ((e, path) :: next, todo, visited) =
+                        (* BFS has already expanded a visited environment
+                         * through a path of equal or smaller depth. *)
                         if EnvID.Set.member (visited, e) then
                           go (next, todo, visited)
                         else
@@ -477,6 +500,9 @@ end = struct
               case s
                 of D.Var (v, ty) =>
                      bfs (todo, next, insert (access, v, path), visited)
+                 (* This resolves a component of the calling protocol, not a
+                  * heap selection, so it stays at the current depth.
+                  *)
                  | D.Expand (v, i, ty) =>
                      let val todo = (C.expansionOf (ctx, v, i), path) :: todo
                      in  bfs (todo, next, access, visited)
@@ -484,6 +510,8 @@ end = struct
                  | D.ExpandAny _ => raise impossible "unresolved expand any"
                  | D.EnvID e =>
                      let val next = (e, path) :: next
+                         (* Record access to the pointer independently of
+                          * whether its fields have been visited. *)
                          val access = insert (access, varOfEnv e, path)
                      in  bfs (todo, next, access, visited)
                      end
@@ -625,6 +653,11 @@ end = struct
     map (fn v => (v, lookupTy env v)) values
 
 
+  (* A header is code with a hole for its continuation. Composing headers
+   * lets us first make an environment pointer available, then select its
+   * contents, and finally continue with the transformed expression. The
+   * composition order is execution order: (h1 o h2) e puts h1 outside h2.
+   *)
   type header = CPS.cexp -> CPS.cexp
 
   (* TODO: generate correct type for intermediate record selection *)
@@ -783,6 +816,12 @@ end = struct
       in  (hdr o hdr', env)
       end) (fn cexp => cexp, env) es
 
+  (* Expansion must agree at definitions and uses. A source argument that
+   * denotes a spread closure becomes several arguments, with corresponding
+   * types and protocol entries. expandargs handles the binding side;
+   * expandval handles the value side. The original CPS parameter count is
+   * therefore not the count seen by the backend.
+   *)
   fun expandargs (env: env, args: CPS.lvar list, tys: CPS.cty list)
     : CPS.lvar list * CPS.cty list * env =
     let val (ctx, dec as D.T {repr, ...}, web, syn) = env
@@ -895,9 +934,11 @@ end = struct
    *   else
    *     f(a)
    * If the CFA concludes that only one function can ever flow to f, we
-   * transform the call to f to a direct call. And LLVM craps out because it
-   * tries to align the calling convention and fails. So, I try to catch this
-   * case here, and generate a dummy call (infinite loop) to replace the call
+   * may turn a call to f into a direct call, even in a branch incompatible
+   * with that function's representation. That branch cannot be taken for
+   * this callee, but the backend still requires its call to have a valid
+   * calling convention. We replace the incompatible call with an infinite
+   * loop instead of emitting a direct call with the wrong argument count
    * (see `infiniteLoop`).
    *
    * An example that triggers this behavior is a polymorphic recursive code:
@@ -905,9 +946,9 @@ end = struct
    *   fun go (f : 'a -> int, x : 'a) : int =
    *     (Unsafe.cast go : ('a list -> int) * 'a list -> int) (fn _ => f x, [])
    *
-   * FLINT does all kind of weird stuff to deal with it, leading us to do all
-   * kind of weird stuff to counteract it. A better solution is to introduce an
-   * "unreachable" call in the IR.
+   * The loop gives us a well-formed terminal expression without inventing a
+   * result or a return continuation. An explicit "unreachable" expression
+   * in the IR would let us state the intention more directly.
    *)
   fun incompatibleCall (code, knowncode, args) =
     let val known =
@@ -916,6 +957,8 @@ end = struct
              | _ => knowncode
     in  case known
           of SOME (_, _, formals, _, _) =>
+               (* These are the original CPS arities, before closeApp adds
+                * environment arguments and expands closure arguments. *)
                List.length args <> List.length formals
            | NONE => false
     end

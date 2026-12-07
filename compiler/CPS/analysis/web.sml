@@ -13,7 +13,15 @@ structure Web :> sig
   type t
   type ctx
   datatype kind = User | Cont
-  datatype pollution = Clean | Boxed | Escaped
+  datatype pollution
+    = Clean
+        (* No storage or external-flow restriction on specialization. *)
+    | Boxed
+        (* Used in a mutable data structure (see processBox), which restrict
+         * the representations we can choose for the web. *)
+    | Escaped
+        (* Requires the standard interface because external flow can reach
+         * this web. *)
 
   type info = {
     defs: CPS.function vector,

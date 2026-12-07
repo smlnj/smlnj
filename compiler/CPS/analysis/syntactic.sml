@@ -120,13 +120,6 @@ end = struct
   fun kindToCty ((CPS.CONT | CPS.KNOWN_CONT), tys) = CPS.CNTt tys
     | kindToCty _ = CPS.FUNt
 
-  (* val add = LV.Set.add *)
-  (* val subtract = LV.Set.subtract *)
-  (* fun subtracts (set, xs) = foldr LV.Set.subtract' set xs *)
-  (* fun addV (m, CPS.VAR v) = add (m, v) *)
-  (*   | addV (m, _) = m *)
-  (* fun addVs (m, vs) = foldr (fn (v, m) => addV (m, v)) m vs *)
-
   exception SyntacticInfo
   fun calculate (cps: CPS.function) : t =
     let

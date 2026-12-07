@@ -26,6 +26,9 @@ in (* local *)
 structure FreeAnalysis :> sig
   type sn = int
   type ltmap = IS.set LM.map
+    (* For each variable, the stages where it is needed. Branch aggregation
+     * adjusts these lifetimes to favor likely paths while retaining all
+     * required variables. *)
   type fvinfo = {
     fv : ltmap, (* a map of free variables to their uses *)
     lv : LV.Set.set option, (* set of free variables on the loop path *)
@@ -33,12 +36,26 @@ structure FreeAnalysis :> sig
     fs : CPS.function list, (* direct inner functions defined in the hot path *)
     fr : bool (* is called frequently *)
   }
+  (* Classify function bindings and discard bindings that are not reachable
+   * from their FIX body through sibling free-variable dependencies. This is
+   * a syntactic classification, separate from CFA. It expects the upstream
+   * fix-fix invariant: recursive groups have already been arranged as
+   * mutually recursive groups. The outer function's kind is retained.
+   *)
   val classify : CPS.function -> CPS.function
+  (* Return the stage number, the free-variable/lifetime information, and
+   * the ekfuns predicate. The last result marks known definitions found
+   * free across a stage extension in freefix. It is used by layout
+   * selection to decide when to spill a known function's free variables; it
+   * is not simply a test for the KNOWN constructor.
+   *)
   val analyze : S.t * CF.graph list
     -> (CPS.function -> sn) * (CPS.function -> fvinfo) * (CPS.function -> bool)
 end = struct
 
-  (* stage number *)
+  (* Known functions keep the incoming stage number; escaping functions and
+   * escaping continuations advance it. Layout selection uses these numbers
+   * to distinguish immediate uses from values needed further along. *)
   type sn = int
   type ltmap = IS.set LM.map
   type fvinfo = {
@@ -51,9 +68,16 @@ end = struct
   type fvtbl = fvinfo CPS.FunTbl.hash_table
   type sntbl = sn CPS.FunTbl.hash_table
 
+  (* Walk the lexical scopes, collecting escape and recursion evidence before
+   * assigning kinds to each FIX group. active contains enclosing functions;
+   * the returned triple contains escaping uses, references to active
+   * functions, and free variables. *)
   fun classify (cps: CPS.function): CPS.function =
     let fun merge ((esc1, rec1, fv1), (esc2, rec2, fv2)) =
           (LS.union (esc1, esc2), LS.union (rec1, rec2), LS.union (fv1, fv2))
+        (* Remove bound names from free, but keep their escape and recursion
+         * evidence until their enclosing FIX has assigned their kinds.
+         *)
         fun unbind (names, (escaping, recursive, free)) =
           (escaping, recursive, LS.subtractList (free, names))
         fun reachable (bindings, live) =
@@ -85,6 +109,11 @@ end = struct
               else
                 CPS.KNOWN_TAIL
         fun function (active, (fk, name, args, tys, body)) =
+          (* Adding only this function, rather than every sibling, makes the
+           * singleton refinement detect references back to an enclosing
+           * definition. Mutual recursion between siblings is supplied by
+           * the FIX-group invariant.
+           *)
           let val (body, info) = walk (LS.add (active, name), body)
           in  ((fk, name, args, tys, body), unbind (args, info))
           end
@@ -92,10 +121,13 @@ end = struct
               let val (body, info as (_, _, free)) = walk (active, body)
                   (* Visit all siblings before assigning their kinds. *)
                   val bindings = map (fn f => function (active, f)) bindings
+                  (* Retain bindings reachable from the FIX body's free
+                   * variables through sibling dependencies. *)
                   val live = reachable (bindings, free)
                   val bindings = List.filter
                     (fn ((_, name, _, _, _), _) => LS.member (live, name))
                     bindings
+                  (* Only retained bindings contribute classification uses. *)
                   val info as (escaping, recursive, _) =
                     foldl (fn ((_, info), acc) =>
                       merge (info, acc)
@@ -108,6 +140,15 @@ end = struct
                     List.partition (fn (fk, _, _, _, _) =>
                       fk = CPS.KNOWN_REC
                     ) bindings
+                  (* Known user functions with a continuation parameter
+                   * initially receive KNOWN_REC. A singleton with no
+                   * reference to itself from its body, including nested
+                   * bodies, can be refined to KNOWN. For a larger group we
+                   * rely on fix-fix's mutual-recursion invariant rather
+                   * than computing another SCC decomposition. Functions
+                   * without a continuation parameter use KNOWN_TAIL
+                   * instead.
+                   *)
                   val known =
                     case known
                       of [(_, name, args, tys, body)] =>
@@ -121,6 +162,8 @@ end = struct
                    unbind (map #2 bindings, info))
               end
           | walk (active, e as CPS.APP (_, f, args)) =
+              (* A call uses the callee directly, but passes the arguments
+               * beyond this scope, where they may be called or stored. *)
               (e, merge (uses (active, false, [f]), uses (active, true, args)))
           | walk (active, CPS.RECORD (rk, fields, v, e)) =
               let val (e, info) = walk (active, e)
@@ -229,7 +272,9 @@ end = struct
   (* merge two sets of free vars with l1 dominating over l2. For a variable in
    * the `useless` set, if the variable is also used in `useful` set, it
    * inherits the uses from the `useful` map; if the variable is not in the
-   * `useful` set, its uses are removed. *)
+   * `useful` set, it is retained with a use at the current stage sn. This
+   * preserves the variable while discarding the unlikely path's longer
+   * lifetime estimate. *)
   fun mergeOverride (sn: sn, useful: ltmap, useless: ltmap): ltmap =
     let fun merge (NONE, NONE) =
               raise impossible "merge: key absent from both input maps"
@@ -337,6 +382,9 @@ end = struct
                | SOME sn' => Int.max (sn, sn')
           ) (sn' + 1) callers
         val offset = maxCallerSN - sn'
+        (* When the function is needed beyond the incoming stage, extend its
+         * captured values' lifetimes by one stage. Mark the known definitions
+         * among those values in ekfuns for closure layout selection. *)
         val nfree =
           if findSN (name, sn, free) <= sn then
             free
@@ -381,8 +429,12 @@ end = struct
             end
           else
             (0, 0)
-        (* This is technically a bug, but this leads to better performance, so
-         * I'm going to leave it here pending investigation. *)
+        (* Here the stored frame size is the continuation's own maxLive size
+         * (or zero), replacing the size returned by freevars. In freefix we
+         * store the latter before choosing the size returned to the caller.
+         * The original implementation notes a performance benefit from this
+         * asymmetry, but its justification remains unresolved. We preserve
+         * it here; it should not be read as a proved frame-size invariant. *)
         val () = addEntry (fcps, free, wl, gsz, fsz, fs, false, fvtbl)
     in  (free, wl, gsz, fsz)
     end
@@ -436,10 +488,15 @@ end = struct
               fun merge ((free', wl', gsz', fsz'), (free, nwl, gsz, fsz)) =
                 (mergeUnion (free, free'), mergeWL (nwl, wl'),
                  Int.max (gsz, gsz'), Int.max (fsz, fsz'))
+              (* Siblings share the incoming lifetime map; combine their
+               * results after analyzing each one. *)
               val (free, nwl, gsz, fsz) =
                 foldl merge (free, nwl, gsz, fsz) (map analyze bindings)
           in  (rmvListV (map #2 bindings, free), nwl, gsz, fsz)
           end
+        (* Process inner FIX groups from right to left so that uses in later
+         * groups are visible when we analyze the definitions they capture.
+         *)
         val (free, nwl, gsz, fsz) = foldr group (free, NONE, gsz, fsz) fixes
         val fixes = List.concat fixes
         val free = rmvSetV (defSet, free)

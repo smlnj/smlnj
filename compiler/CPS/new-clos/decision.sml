@@ -42,31 +42,59 @@ structure ClosureDecision = struct
     structure MonoSet = HashSetFn(LV.Tbl.Key)
   end
 
-  datatype slot = EnvID  of EnvID.t
-                | Var    of LV.lvar * CPS.cty
-                | Expand of LV.lvar * int * CPS.cty
-                | ExpandAny of CPS.function
-                | Code   of CPS.function
-                | NullGP
-                | NullFP
+  (* Layouts describe how captured values are supplied to functions. An EnvID
+   * names an environment object whose contents are described in heap. Sharing
+   * an EnvID between layouts expresses sharing of that object at runtime. *)
+  datatype slot
+    = EnvID of EnvID.t
+        (* A pointer to another environment object. *)
+    | Var of LV.lvar * CPS.cty
+        (* The value bound to this source variable. *)
+    | Expand of LV.lvar * int * CPS.cty
+        (* Component i of the variable's expanded representation. The actual
+         * slot is resolved from its protocol during transformation. *)
+    | ExpandAny of CPS.function
+        (* Provisional expansion; must be resolved before transformation. *)
+    | Code of CPS.function
+        (* The function's code label. *)
+    | NullGP
+        (* Padding for a general-purpose slot unused by this function. *)
+    | NullFP
+        (* Padding for an unused floating-point slot. Both kinds of padding
+         * preserve the web's interface without capturing another value. *)
 
-  datatype object = Record   of slot list * bool (* shared *)
+  datatype object = Record of slot list * bool (* shared *)
                   | RawBlock of slot list * CPS.record_kind
 
-  datatype code = Direct of CPS.function
-                | KnownPointer of CPS.function
-                | Pointer of CPS.lvar
-                | SelectFrom of { env: int, selects: int list }
+  datatype code
+    = Direct of CPS.function
+        (* A known entry with no separate code-pointer argument. *)
+    | KnownPointer of CPS.function
+        (* The entry is known, but its protocol still takes a code pointer. *)
+    | Pointer of CPS.lvar
+        (* The entry is supplied by this variable. *)
+    | SelectFrom of { env: int, selects: int list }
+        (* Select the entry through environment argument env, following the
+         * field indices in selects. *)
 
-  datatype environment = Boxed of EnvID.t
-                       | Flat  of slot list
-                       | FlatAny of EnvID.t
+  datatype environment
+    = Boxed of EnvID.t
+        (* The environment is passed as one pointer. *)
+    | Flat of slot list
+        (* The environment components are passed individually. *)
+    | FlatAny of EnvID.t
+        (* Provisional environment; must be resolved before transformation. *)
 
   datatype closure = Closure of { code: code, env: environment }
 
   type repr = closure      CPS.FunMap.map
+    (* The representation chosen for each function. *)
   type allo = EnvID.t list S.Group.Map.map
+    (* Objects allocated at each FIX, in execution order. An object's fields
+     * may use pointers allocated earlier in this list. *)
   type heap = object       EnvID.Map.map
+    (* The contents of each environment object. Removing one requires
+     * repairing both the references to it and its allocation list. *)
 
   datatype t = T of { repr: repr, allo: allo, heap: heap }
 

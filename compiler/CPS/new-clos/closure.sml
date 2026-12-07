@@ -33,7 +33,8 @@ end = struct
   structure Config = Control.CL
   structure LV = LambdaVar
 
-  (* The main procedure *)
+  (* The main procedure -- which discover closure uses, choose layouts, and
+   * execute the decisions. *)
   fun closeCPS (cps: CPS.function): CPS.function =
     let (* Fix the funkind of each function *)
         val cps = FreeAnalysis.classify cps

@@ -220,6 +220,13 @@ fun callsiteConstraint (
                 | { defs, ... } => fromDefs defs
   end
 
+(* The register budgets depend on one another: a function body must leave
+ * room for the conventions used by its calls, and a call must accommodate
+ * its possible callees. We start with the supplied maximum and repeatedly
+ * tighten the bounds. The updates must be monotone downward; increasing a
+ * bound would invalidate that fixed-point procedure. GP and FP constraints
+ * are solved separately.
+ *)
 fun solveConstraint (
   fcons: scons CPS.FunMap.map,
   ccons: scons LV.Map.map,
@@ -375,6 +382,17 @@ fun webConstraint (
 
 structure WebSCC = GraphSCCFn(Web.Map.Key)
 
+(* A spreading budget alone does not say how many slots a closure needs. We
+ * estimate that demand from its free variables, including the
+ * representations of captured closures. Captured webs therefore induce
+ * dependencies between sizes.
+ *
+ * We process the SCCs of those dependencies so that recursive captures can
+ * be handled together. Restrictions express how much room a capturing
+ * closure can provide to the closures inside it; sizes express how much of
+ * that room is actually required. Keeping these two quantities separate
+ * avoids treating all available registers as mandatory closure contents.
+ *)
 fun webDemand (
   syn: S.t,
   web: W.ctx,
@@ -473,8 +491,17 @@ fun webDemand (
                     let val (gp, fp) = foldl (fn (w, acc) =>
                             max2 (resolveSize (gpsizes, fpsizes) w, acc)
                           ) (minimumGP, minimumFP) items
+                    (* A web needs enough slots for its largest definition,
+                     * subject to the tightest caller/capture budget. Values
+                     * beyond that budget will have to be represented
+                     * through heap storage.
+                     *)
                     in  (Int.min (gpmax, gp), Int.min (fpmax, fp))
                     end
+                (* The estimated demand may be smaller than the minimum
+                 * interface supported by the convention. Keep that minimum
+                 * even for a definition with few captured values.
+                 *)
                 val gp = Int.max (gp, minimumGP)
                 and fp = Int.max (fp, minimumFP)
             in  (W.Map.insert (gpsizes, w, gp), W.Map.insert (fpsizes, w, fp))

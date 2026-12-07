@@ -3,9 +3,31 @@
  * COPYRIGHT (c) 2026 The Fellowship of SML/NJ (http://www.smlnj.org)
  * All rights reserved.
  *
- * An efficient implementation of the 0-CFA analysis.
+ * An efficient implementation of the 0-CFA analysis.  For sparseness, the
+ * result describes flow of functions.  The result is two lookup functions:
+ * - lookup: lvar -> { known: CPS.function list, unknown: bool } option
+ *   For each variable, `known` lists all functions that could flow to it and
+ *   `unknown` is true when that list is incomplete (i.e., external functions
+ *   and escaping internal functions can also flow to it). NONE means that this
+ *   variable has no function values, either becuase this variable is
+ *   unreachable or this variable can only be non-function values such as a
+ *   tuple.
+ * - flow: function -> { known: lvar list, escape: bool }
+ *   It's the inverse of `lookup`, which lists which variables can be bound to
+ *   this function (transitively) and whether this function escapes.
+ * This pair of functions is used to derive a "web" and a control-flow graph.
+ *
+ * PERFORMANCE NOTE:
+ * Neither functions cache the result --- each time the function is applied, the
+ * result is summarized from the "analysis state."  If a downstream analysis
+ * needs repeated look-up, it has to provide its own caching mechanism to be
+ * efficient.  As it turns out, however, this pattern is rare as each analysis
+ * typically looks up each variable once.  In addition, the functions close over
+ * the entire analysis state, so it is imperative that the functions not be
+ * inadvertently closed over by some long-living structure, and be unreachable
+ * after the last use, so that the analysis state, which can be pretty big, can
+ * be garbage-collected.
  *)
-
 signature CFA = sig
   type functions = { known: CPS.function list, unknown: bool }
   type variables = { known: CPS.lvar list, escape: bool }
@@ -22,7 +44,6 @@ structure CFA :> CFA = struct
 
   exception Impossible of string
 
-  (* TODO: Feature request *)
   (* C++ Boost's hash_combine *)
   fun hashMix x =
     let val m1 = 0wx21f0aaad
@@ -38,13 +59,6 @@ structure CFA :> CFA = struct
   fun hashCombine (hash1, hash2) =
     hashMix (hash1 + 0wx9e3779b9 + hash2)
 
-  fun oldHashCombine_ (hash1, hash2) =
-    (* C++ Boost's hash_combine *)
-    Word.xorb (hash1, Word.+ (hash2,
-                              (Word.+ (0wx9e3779b9,
-                                       (Word.+ (Word.<< (hash1, 0w6),
-                                                Word.>> (hash1, 0w2)))))))
-
   structure LV = struct
     open LambdaVar
     structure MonoSet = HashSetFn(Tbl.Key)
@@ -58,11 +72,26 @@ structure CFA :> CFA = struct
     flow  : CPS.function -> variables
   }
 
+  (* An abstract value of analysis -- the analysis "flows" these values to
+   * variables, i.e., v --> x. *)
   structure Value :> sig
-    datatype t = Function  of CPS.function
-               | Record    of int * lvar
-               | RecordAny of int
-               | Value     of CPS.cty (* TODO: flatten *)
+    datatype t
+      = Function  of CPS.function
+          (* A function, really a closure, but since this is a monovariant
+           * analysis, the free variables can just be looked up by the names. *)
+      | Record    of int * lvar
+          (* Record (i, x) says that field i (of a record) obtains its values
+           * from x. For example, `RECORD(x1, x2, x3) -> y` in CPS will result
+           * in the flows: `Record (0, x1) --> y`, `Record (1, x2) --> y, and
+           * `Record (2, x3) --> y`. Selecting that field creates a propagation
+           * edge from x to the result. *)
+      | RecordAny of int
+          (* RecordAny i describes that a field is opaque. Selecting from i gets
+           * an Any value. *)
+      | Value     of CPS.cty
+          (* The `Any` value -- an opaque value of the indicated CPS type. The
+           * type is useful only to a limited extent here, because the IR has a
+           * very loose interpretation of types. *)
 
     val hash : t -> word
     val same : t * t -> bool
@@ -163,11 +192,18 @@ structure CFA :> CFA = struct
 
   infix 6 >-> -->
 
+  (* Facts record discovered flow and escape information. Processing a new
+   * fact derives further facts until there is no more work. *)
   structure Fact :> sig
-    datatype t = >-> of lvar * lvar
-               | --> of Value.t * lvar
-               | /-- of CPS.function
-               | --/ of lvar
+    datatype t
+      = >-> of lvar * lvar
+          (* x >-> y: all values reaching x also flow to y. *)
+      | --> of Value.t * lvar
+          (* v --> x: the abstract value v reaches x. *)
+      | /-- of CPS.function
+          (* /-- f: f escapes. *)
+      | --/ of lvar
+          (* --/ x: All values reaching this variable escape. *)
 
     val toString : t -> string
     val hash : t -> word
@@ -231,40 +267,23 @@ structure CFA :> CFA = struct
   datatype cexp  = datatype CPS.cexp
   datatype either = datatype Either.either
 
-  structure FactUnorderedQueue :> sig
-    type t
-    val mkQueue : unit -> t
-    val enqueue : t * Fact.t -> unit
-    val next    : t -> Fact.t option
-    val length  : t -> int
-  end = struct
-    open Queue
-    type t = Fact.t queue
-  end
-
-  structure FactPQueue :> sig
-    type t
-    val mkQueue : unit -> t
-    val enqueue : t * Fact.t -> unit
-    val next    : t -> Fact.t option
-    val length  : t -> int
-  end = struct
-    structure PQueue = LeftPriorityQFn(Fact.Priority)
-    type t = PQueue.queue ref
-
-    fun mkQueue () = ref PQueue.empty
-
-    fun enqueue (queue, fact) = queue := PQueue.insert (fact, !queue)
-
-    fun next queue =
-      (case PQueue.next (!queue)
-         of NONE => NONE
-          | SOME (item, queue') => (queue := queue'; SOME item))
-
-    fun length queue = PQueue.numItems (!queue)
-  end
-
-  structure FactFlatPQueue :> sig
+  (* The Work Queue.  After some "studies" (i.e., many trials and errors), the
+   * queue that works the best is have different queues for the different kinds
+   * of facts.  The ordering within a queue doesn't seem to matter; thus, a list
+   * is used and enqueuing is prepending.  The current priorities are to process
+   * the facts in the following order:
+   *   - --/ v: establishing escaping variables, i.e., sinks, early helps
+   *     shortcutting propagation.
+   *   - v --> y: registering a new value for a variable exposes more flows.
+   *   - /-- f: processing an escaping function adds unknown values to all of
+   *     its arguments, helping the --/ v facts.
+   *   - x >-> y: the best case is propagation is where all values of `x` are
+   *     saturated and are bulk-copied to `y`, so this is last.
+   * All four queues must be empty before the analysis has converged.
+   *
+   * There are definitely more research opportunities here to make a rigorous
+   * analysis of the priorities but this works well enough. *)
+  structure Queue :> sig
     type t
     val mkQueue : unit -> t
     val enqueue : t * Fact.t -> unit
@@ -312,8 +331,8 @@ structure CFA :> CFA = struct
       end
   end
 
-  structure Queue = FactFlatPQueue
-
+  (* Facts are entered before they are queued, so membership includes pending
+   * work. This prevents repeated discoveries from growing the work list. *)
   structure FactSet :> sig
     type t
     val mk : int -> t
@@ -398,6 +417,7 @@ structure CFA :> CFA = struct
       in  case (facts1', facts2')
             of (NONE, _) => ()
              | (SOME facts1, NONE) =>
+                 (* The value sets are mutable, so this must be a copy. *)
                  let val facts2 = VS.copy facts1
                      val () = LVT.insert store (dst, facts2)
                  in  VS.app f facts2
@@ -666,6 +686,8 @@ structure CFA :> CFA = struct
         SOME (Value ty --> v)
     | fromRead _ = NONE
 
+  (* Return the indices of all fields containing v, in field order.
+   * The caller supplies a record in which v occurs. *)
   fun fieldsOf (fields : (CPS.value * CPS.accesspath) list, v) : int list =
     let fun check (CPS.VAR w, CPS.OFFp 0) = LV.same (v, w)
           | check (CPS.VAR _, _) = offset ()
@@ -678,6 +700,13 @@ structure CFA :> CFA = struct
            | indices => indices
     end
 
+  (* Seed function definitions, external parameters, and opaque results from
+   * reads and other sources. These facts do not depend on values reaching an
+   * operand first.
+   *
+   * Refs, arrays, and vectors are all considered escaping. Reads of
+   * function-bearing contents (e.g., gethdlr()) produce unknown values. We
+   * leave the allocated containers untracked to keep the analysis sparse. *)
   fun initialize (syn, cps) =
     let
       val ctx = Context.mk syn
@@ -739,6 +768,7 @@ structure CFA :> CFA = struct
                                   tys, "\n"]; raise e))
         | propagate (x >-> y) = merge (x, y)
         | propagate (--/ x) = forallValuesOf x escape
+        (* New values inherit any escape fact already recorded for x. *)
         | propagate (v --> x) =
             (if member (--/ x) then escape v else ();
              transitivity (v, x);
@@ -748,8 +778,7 @@ structure CFA :> CFA = struct
               (fn APP (_, f, args) =>
                     if LV.same (x, varOf f)
                       andalso List.length args = List.length formals then
-                      (* If there has been a cast, the number of arguments will
-                       * not match. This function can't be used here *)
+                      (* Filter out arity-mismatch *)
                       ListPair.appEq (add' o flowValue) (args, formals)
                     else ()
                 | SETTER (CPS.P.SETHDLR, _, _, _) => add (/-- func)

@@ -110,6 +110,10 @@ fun getUsage (repr: D.repr, heap: D.heap): parent EM.map =
 
 fun findUnderused (usage: parent EM.map): ES.set =
   let val small = 1
+      (* Embedding must not change a function's entry environment. Only
+       * objects reached through at most one parent, and never used as an
+       * entry root, qualify here.
+       *)
       fun isUnderused { entries, links } =
         CPS.FunSet.isEmpty entries andalso ES.numItems links <= small
       fun collect (e, usage, set) =
@@ -149,6 +153,7 @@ fun embedUnderused (heap, usage: parent EM.map, underused: ES.set): D.heap =
           of SOME (_, D.RawBlock _) => heap
            | SOME (heap, D.Record (slots, _)) =>
                let val replace = replaceEnv (e, slots)
+               (* Splice the fields into each parent that held this pointer. *)
                in  foldl (fn (e', heap) =>
                      EM.insert (heap, e', replace (EM.lookup (heap, e')))
                    ) heap (follow e)
@@ -166,6 +171,16 @@ fun embedUnderused (heap, usage: parent EM.map, underused: ES.set): D.heap =
 fun removeAllo (allo, underused) =
   S.Group.Map.map (List.filter (fn e => not (ES.member (underused, e)))) allo
 
+(* An environment used only as a link can sometimes be embedded in its
+ * parent instead of allocated separately. The usage census distinguishes
+ * entries that require an environment from links in other objects. We
+ * process the selected environments through their dependency graph and
+ * repair both heap contents and allocation lists.
+ *
+ * Raw blocks are excluded: flattening them as if they were ordinary records
+ * would lose the distinction between their representation and the
+ * surrounding record's fields.
+ *)
 fun flattenUnderusedLink (repr, allo, heap) =
   let val usage = getUsage (repr, heap)
       val () = LOG(fn out => sayUsage (out, usage))

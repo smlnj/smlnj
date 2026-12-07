@@ -7,11 +7,19 @@
  * a closure object.
  *)
 
+(* A convention fixes the interface shared by a web. Layout selection later
+ * chooses which captured values occupy that interface. *)
 structure WebConvention :> sig
   datatype t
     = Boxed of { needscode: bool }
+        (* Pass an environment pointer. `needscode` indicates whether a code
+         * pointer is included in this environment. *)
     | Spread of { needscode: bool, slots: CPS.cty list }
+        (* Pass the environment components individually, with these types.
+         * `needscode` indicates whether a code pointer needs to be added. *)
     | FirstOrder
+        (* A syntactically known function whose environment is chosen by layout
+         * selection; there is no calling convention restrictions. *)
   val stdfun : t
   val stdcnt : int -> t
 
