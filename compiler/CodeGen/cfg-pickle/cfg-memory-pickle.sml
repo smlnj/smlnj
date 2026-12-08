@@ -783,6 +783,7 @@ structure CFGMemoryPickle : CFGPICKLE
                     live = live,
                     k = k}
               end
+            | 0w12 => CFG.UNREACHABLE
             | _ => raise ASDL.DecodeError)
     fun read_frag (inS : instream) = let
           val kind = read_frag_kind inS
@@ -921,7 +922,8 @@ structure CFGMemoryPickle : CFGPICKLE
               writeSeq write_exp (outS, args);
               writeSeq write_param (outS, results);
               writeSeq write_param (outS, live);
-              write_stm (outS, k)))
+              write_stm (outS, k))
+            | CFG.UNREACHABLE => ASDLMemoryPickle.writeTag8 (outS, 0w12))
     fun write_frag (outS : outstream, obj) = let
           val CFG.Frag{kind, lab, params, body} = obj
           in

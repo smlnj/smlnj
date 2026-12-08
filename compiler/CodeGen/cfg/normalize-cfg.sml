@@ -71,6 +71,7 @@ structure NormalizeCFG : sig
                     live = List.map cvtParam live,
                     k = cvtStm k
                   }
+            | cvtStm (stm as C.UNREACHABLE) = stm
           fun cvtFrag (C.Frag{kind, lab, params, body}) = C.Frag{
                   kind = kind, lab = rn lab,
                   params = List.map cvtParam params,

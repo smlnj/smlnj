@@ -154,6 +154,7 @@ structure CFG =
 					 *)
 	    k : stm			(* the continuation *)
 	  }
+      | UNREACHABLE
 
   (* the different kinds of fragments *)
     datatype frag_kind

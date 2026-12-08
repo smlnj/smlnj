@@ -257,6 +257,8 @@ module CFG (
           param* results,               -- result variables (with types)
           param* live,                  -- live variables across call (with types)
           stm k)                        -- the continuation
+      -- an "unreachable" statement
+      | UNREACHABLE
 
     frag_kind = STD_FUN | STD_CONT | KNOWN_FUN | INTERNAL
 

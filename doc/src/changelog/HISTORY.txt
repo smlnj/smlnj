@@ -105,10 +105,11 @@ Here is an update to the entry
 == Recent updates
 
 //--------------------------------------------------------------------
-[2026-12-7]::
+[2026-12-8]::
 +
-Add `UNDEF` constructor to **CFG** IR.  This can be used to pad out
-argument lists.
+Add `UNDEF` expression and `UNREACHABLE` statement to the **CFG** IR.
+The first can be used to pad out argument lists and the second to
+notify **LLVM** that certain code paths are unreachable.
 +
 owner:cs.uchicago.edu/~jhr[John Reppy]
 

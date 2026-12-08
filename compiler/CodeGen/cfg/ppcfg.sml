@@ -291,6 +291,7 @@ structure PPCfg : sig
                       say " -> "; sayList sayParam results; say "\n";
 (* FIXME: print live set too *)
                       pr k)
+                  | C.UNREACHABLE => say "unreachable\n"
                 (* end case *))
           in
             pr
