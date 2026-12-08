@@ -65,6 +65,12 @@ structure ClosureDecision = struct
 
   datatype object = Record of slot list * bool (* shared *)
                   | RawBlock of slot list * CPS.record_kind
+                  | MixedBlock of slot list * slot list * bool
+                      (* Scanned prefix, raw suffix, and sharing flag. *)
+
+  fun objectSlots (Record (slots, _)) = slots
+    | objectSlots (RawBlock (slots, _)) = slots
+    | objectSlots (MixedBlock (ptrs, raws, _)) = ptrs @ raws
 
   datatype code
     = Direct of CPS.function
@@ -193,6 +199,9 @@ structure ClosureDecision = struct
                 (p ["  ", indent, if shared then "<shared>\n" else
                    "<private>\n"];
                  printSlots ("  " ^ indent, slots, printed))
+            | MixedBlock (ptrs, raws, _) =>
+                (p [indent, "MixedBlock:\n"];
+                 printSlots ("  " ^ indent, ptrs @ raws, printed))
             | RawBlock (slots, _) =>
                 (p [indent, "RawBlock: "];
                  printSlots ("  " ^ indent, slots, printed)))
@@ -261,6 +270,9 @@ structure ClosureDecision = struct
                 (p ["  ", indent, if shared then "<shared>\n" else
                    "<private>\n"];
                  printSlots ("  " ^ indent, slots, printed))
+            | MixedBlock (ptrs, raws, _) =>
+                (p [indent, "MixedBlock:\n"];
+                 printSlots ("  " ^ indent, ptrs @ raws, printed))
             | RawBlock (vs, _) =>
                 (p [indent, "RawBlock:\n"];
                  printSlots ("  " ^ indent, vs, printed)))

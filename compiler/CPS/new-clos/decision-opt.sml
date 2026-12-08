@@ -85,6 +85,7 @@ fun roots (D.Boxed e) = [D.EnvID e]
 
 fun slots (D.Record (slots, _)) = slots
   | slots (D.RawBlock _) = []
+  | slots (D.MixedBlock (ptrs, _, _)) = ptrs
 
 fun getUsage (repr: D.repr, heap: D.heap): parent EM.map =
   let fun scanClosure (f, D.Closure { env, ... }, (visited, census)) =
@@ -121,45 +122,43 @@ fun findUnderused (usage: parent EM.map): ES.set =
   in  EM.foldli collect ES.empty usage
   end
 
-fun replaceEnv (env: D.EnvID.t, content: D.slot list) (object: D.object)
+fun replaceEnv (env: D.EnvID.t, content: D.object, object: D.object)
   : D.object =
-  let fun repl [] = []
+  let val (ptrs, raws) =
+        case content
+          of D.Record (slots, _) => (slots, [])
+           | D.RawBlock (slots, _) => ([], slots)
+           | D.MixedBlock (ptrs, raws, _) => (ptrs, raws)
+      fun repl [] = []
         | repl (D.EnvID e :: rest) =
             if D.EnvID.same (e, env) then
-              content @ repl rest
+              ptrs @ rest
             else
               D.EnvID e :: repl rest
         | repl (s :: rest) = s :: repl rest
+      fun merge (slots, suffix, shared) =
+        case (repl slots, suffix @ raws)
+          of (slots, []) => D.Record (slots, shared)
+           | ([], raws) => D.RawBlock (raws, CPS.RK_RAWBLOCK)
+           | (slots, raws) => D.MixedBlock (slots, raws, shared)
   in  case object
         of D.RawBlock _ => object
-         | D.Record (slots, shr) => D.Record (repl slots, shr)
+         | D.Record (slots, shared) => merge (slots, [], shared)
+         | D.MixedBlock (ptrs, raws, shared) => merge (ptrs, raws, shared)
   end
-
-fun isRawBlock heap e =
-  case EM.lookup (heap, e)
-    of D.RawBlock _ => true
-     | D.Record _ => false
 
 structure EnvSCC = GraphSCCFn(EM.Key)
 
 fun embedUnderused (heap, usage: parent EM.map, underused: ES.set): D.heap =
   let fun follow (e: D.EnvID.t) =
-        case EM.find (usage, e)
-          of SOME { entries, links } => ES.toList links
-           | NONE => raise impossible
-               ("embedUnderused: no usage for " ^ D.EnvID.toString e)
+        ES.toList (#links (EM.lookup (usage, e)))
       fun removeAndEmbed (e, heap) =
-        case EM.findAndRemove (heap, e)
-          of SOME (_, D.RawBlock _) => heap
-           | SOME (heap, D.Record (slots, _)) =>
-               let val replace = replaceEnv (e, slots)
-               (* Splice the fields into each parent that held this pointer. *)
-               in  foldl (fn (e', heap) =>
-                     EM.insert (heap, e', replace (EM.lookup (heap, e')))
-                   ) heap (follow e)
-               end
-           | NONE => raise impossible
-               ("embedUnderused: missing environment " ^ D.EnvID.toString e)
+        let val (heap, object) = EM.remove (heap, e)
+        in  foldl (fn (e', heap) =>
+              EM.insert (heap, e',
+                replaceEnv (e, object, EM.lookup (heap, e')))
+            ) heap (follow e)
+        end
       fun embed (EnvSCC.RECURSIVE _, _) = raise impossible
             "embedUnderused: cyclic environment graph"
         | embed (EnvSCC.SIMPLE e, heap: D.heap) =
@@ -177,14 +176,14 @@ fun removeAllo (allo, underused) =
  * process the selected environments through their dependency graph and
  * repair both heap contents and allocation lists.
  *
- * Raw blocks are excluded: flattening them as if they were ordinary records
- * would lose the distinction between their representation and the
- * surrounding record's fields.
+ * Children are embedded before their parents, so a parent carries the
+ * merged fields with it when it is embedded in turn. Scanned fields stay
+ * at the replaced pointer's position; raw fields go in the raw suffix.
  *)
 fun flattenUnderusedLink (repr, allo, heap) =
   let val usage = getUsage (repr, heap)
       val () = LOG(fn out => sayUsage (out, usage))
-      val underused = ES.filter (not o isRawBlock heap) (findUnderused usage)
+      val underused = findUnderused usage
       val () = LOG(fn out => (
         say (out, "underused: "); sayES (out, underused); say (out, "\n")))
       val heap = embedUnderused (heap, usage, underused)

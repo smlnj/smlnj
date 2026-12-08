@@ -29,6 +29,7 @@ structure FreeAnalysis :> sig
     (* For each variable, the stages where it is needed. Branch aggregation
      * adjusts these lifetimes to favor likely paths while retaining all
      * required variables. *)
+
   type fvinfo = {
     fv : ltmap, (* a map of free variables to their uses *)
     lv : LV.Set.set option, (* set of free variables on the loop path *)
@@ -36,6 +37,7 @@ structure FreeAnalysis :> sig
     fs : CPS.function list, (* direct inner functions defined in the hot path *)
     fr : bool (* is called frequently *)
   }
+
   (* Classify function bindings and discard bindings that are not reachable
    * from their FIX body through sibling free-variable dependencies. This is
    * a syntactic classification, separate from CFA. It expects the upstream
@@ -43,6 +45,7 @@ structure FreeAnalysis :> sig
    * mutually recursive groups. The outer function's kind is retained.
    *)
   val classify : CPS.function -> CPS.function
+
   (* Return the stage number, the free-variable/lifetime information, and
    * the ekfuns predicate. The last result marks known definitions found
    * free across a stage extension in freefix. It is used by layout
@@ -51,6 +54,7 @@ structure FreeAnalysis :> sig
    *)
   val analyze : S.t * CF.graph list
     -> (CPS.function -> sn) * (CPS.function -> fvinfo) * (CPS.function -> bool)
+
 end = struct
 
   (* Known functions keep the incoming stage number; escaping functions and

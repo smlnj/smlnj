@@ -17,7 +17,7 @@ structure Web :> sig
     = Clean
         (* No storage or external-flow restriction on specialization. *)
     | Boxed
-        (* Used in a mutable data structure (see processBox), which restrict
+        (* Used in a data structure (see processBox), which restrict
          * the representations we can choose for the web. *)
     | Escaped
         (* Requires the standard interface because external flow can reach
@@ -29,6 +29,8 @@ structure Web :> sig
     pollution: pollution,
     kind: kind
   }
+
+  (* TODO: Comments *)
 
   val calculate : CFA.result * SyntacticInfo.t -> ctx
 

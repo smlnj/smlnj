@@ -570,10 +570,7 @@ val _ = spillFree : ltmap' * int * SS.set * ltmap' -> SS.set * ltmap'
 fun allReachable (heap, slots) : SS.set =
   let fun scanReachable ([], reachable) = reachable
         | scanReachable ((slot as D.EnvID e) :: todos, reachable) =
-            let val slots =
-                  (case EM.lookup (heap, e)
-                     of D.Record (slots, _) => slots
-                      | D.RawBlock (slots, _) => slots)
+            let val slots = D.objectSlots (EM.lookup (heap, e))
             in  scanReachable (
                   slots @ todos, SS.add (reachable, slot)
                 )
@@ -593,10 +590,7 @@ fun allReachable (heap, slots) : SS.set =
 fun allReachableCores (heap, slots) : SS.set =
   let fun scanReachable ([], reachable) = reachable
         | scanReachable ((slot as D.EnvID e) :: todos, reachable) =
-            let val slots =
-                  (case EM.lookup (heap, e)
-                     of D.Record (slots, _) => slots
-                      | D.RawBlock (slots, _) => slots)
+            let val slots = D.objectSlots (EM.lookup (heap, e))
             in  scanReachable (slots @ todos, reachable)
             end
         | scanReachable ((D.Code _ | D.NullGP | D.NullFP) :: todos, reachable) =
@@ -627,10 +621,7 @@ fun fetchSafeRecords (heap, lives, fetchUpTo, slots: D.slot list)
             else
               let val seen = ES.add (seen, e)
                   val record = EM.lookup (heap, e)
-                  val slots =
-                    (case record
-                       of D.Record (slots, _) => slots
-                        | D.RawBlock (slots, _) => slots)
+                  val slots = D.objectSlots record
                   val (envs, _) = partitionMap isEnv slots
                   fun isSafeForSpace slots =
                     let val reachable = allReachableCores (heap, slots)
@@ -685,7 +676,8 @@ fun fetchClosures (
         say (out, "parentSlots: "); saySls' (out, parentSlots)))
       val records = fetchSafeRecords (heap, lives, 4, parentSlots)
       fun fblock (_, D.RawBlock _) = true
-        | fblock (_, D.Record   _) = false
+        | fblock (_, D.Record _) = false
+        | fblock (_, D.MixedBlock _) = false
       val (fpRecords, gpRecords) = List.partition fblock records
   in  (fpRecords, gpRecords)
   end
@@ -695,7 +687,8 @@ fun fetchFree (heap, env: D.EnvID.t, obj: D.object, NONE: int option) =
          of D.Record (slots, _) =>
               SS.add (allReachable (heap, slots), D.EnvID env)
           | D.RawBlock (slots, _) =>
-              SS.fromList (D.EnvID env :: slots))
+              SS.fromList (D.EnvID env :: slots)
+          | D.MixedBlock _ => raise impossible "mixed layout")
   | fetchFree (heap, env, obj, SOME n) =
       if n <= 0 then
         SS.singleton (D.EnvID env)
@@ -711,6 +704,7 @@ fun fetchFree (heap, env: D.EnvID.t, obj: D.object, NONE: int option) =
                    foldl go (SS.singleton (D.EnvID env)) slots
                | D.RawBlock (slots, _) =>
                    SS.fromList (D.EnvID env :: slots)
+               | D.MixedBlock _ => raise impossible "mixed layout"
         end
 
 fun finalStage (free: ltmap, sn: snum): bool =
@@ -1380,7 +1374,10 @@ end = struct
                                                 SS.union (reachable,
                                                   allReachable (heap, slots))
                                             | D.RawBlock (slots, _) =>
-                                                SS.addList (reachable, slots))
+                                                SS.addList (reachable, slots)
+                                            | D.MixedBlock _ =>
+                                                raise impossible
+                                                  "mixed layout")
                                     | _ => reachable
                                (* one-level thinning *)
                                val () = LOG(fn out => (

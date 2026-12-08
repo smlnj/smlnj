@@ -49,8 +49,9 @@ functor CPSCompFn (MachSpec : MACH_SPEC) : CPS_COMP = struct
 
     fun phase x = Stats.doPhase (Stats.makePhase x)
 
-    fun closeCPS cps =
-      (if !Control.CL.enable then NewClosure.closeCPS else Closure.closeCPS) cps
+    fun closeCPS cps = if !Control.CL.enable
+          then NewClosure.closeCPS cps
+          else Closure.closeCPS cps
 
     val convert   = phase "CPS 060 convert" Convert.convert
     val cpstrans  = phase "CPS 065 cpstrans" CPSTrans.translate

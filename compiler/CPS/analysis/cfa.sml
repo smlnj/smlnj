@@ -309,6 +309,8 @@ structure CFA :> CFA = struct
       in  queue := fact :: (!queue)
       end
 
+    (* TODO: Try CPS-convert `next`
+     * TODO: Try flatten the case *)
     fun next ({q1, q2, q3, q4}: t) =
       let fun next queue =
             (case !queue
@@ -325,6 +327,25 @@ structure CFA :> CFA = struct
                              | NONE => next q1))
       end
 
+    fun next ({q1, q2, q3, q4}: t) =
+      let fun next (queue, k) =
+            (case !queue
+               of [] => k ()
+                | (fact :: queue') => (queue := queue'; SOME fact))
+      in  next (q4, fn () =>
+            next (q3, fn () =>
+              next (q2, fn () =>
+                next (q1, fn () => NONE))))
+      end
+
+    fun next ({q1, q2, q3, q4}: t) =
+      (case (q4, q3, q2, q1)
+         of (ref (fact :: q4'), _, _, _) => (q4 := q4'; SOME fact)
+          | (_, ref (fact :: q3'), _, _) => (q3 := q3'; SOME fact)
+          | (_, _, ref (fact :: q2'), _) => (q2 := q2'; SOME fact)
+          | (_, _, _, ref (fact :: q1')) => (q1 := q1'; SOME fact)
+          | _ => NONE)
+
     fun length ({q1, q2, q3, q4}: t) =
       let fun length (ref lst) = List.length lst
       in  length q1 + length q2 + length q3 + length q4
@@ -335,6 +356,7 @@ structure CFA :> CFA = struct
    * work. This prevents repeated discoveries from growing the work list. *)
   structure FactSet :> sig
     type t
+    (* TODO: need comments *)
     val mk : int -> t
     val add            : t -> Fact.t -> bool
     val member         : t -> Fact.t -> bool
@@ -346,13 +368,13 @@ structure CFA :> CFA = struct
     val dump : t -> unit
   end = struct
     type t = {
-      (* row(i) = { j | i >-> j ∈ R }*)
+      (* row(i) = { j | i >-> j ∈ R } *)
       row    : LV.MonoSet.set LV.Tbl.hash_table,
-      (* store(i) = { v | v --> i ∈ R }*)
+      (* store(i) = { v | v --> i ∈ R } *)
       store  : Value.HashSet.set LV.Tbl.hash_table,
-      (* sink = { v | --/ v } *)
+      (* sink = { v | --/ v ∈ R } *)
       sink   : LV.MonoSet.set,
-      (* escape = { f | /-- f } *)
+      (* escape = { f | /-- f ∈ R } *)
       escape : CPS.FunHashSet.set
     }
 
@@ -427,7 +449,7 @@ structure CFA :> CFA = struct
                        if VS.member (facts2, fact) then
                          ()
                        else
-                         (f fact; VS.add (facts2, fact))
+                         (f fact; VS.add (facts2, fact)) (* TODO: swap *)
                  in  VS.fold insert () facts1
                  end
       end
@@ -659,15 +681,6 @@ structure CFA :> CFA = struct
        of (CPS.VAR v) => SOME (v >-> dest)
         | (CPS.LABEL l) => label ()
         | _ => NONE)
-        (* | (CPS.NUM n) => Value (CPS.NUMt (#ty n)) --> dest *)
-        (* | (CPS.REAL r) => Value (CPS.FLTt (#ty r)) --> dest *)
-        (* | (CPS.STRING s) => Value bogusTy --> dest *)
-        (* | CPS.VOID => Value bogusTy --> dest) *)
-
-  (* fun access (addr, value, CPS.OFFp 0) = flowValue (value, addr) *)
-  (*   | access (addr, value, CPS.OFFp i) = offset () *)
-  (*   | access (addr, value, CPS.SELp _) = *)
-  (*       raise Fail "no select in accesspath before closure conversion" *)
 
   fun varOf (CPS.VAR v) = v
     | varOf _           = raise Impossible "expected var"
@@ -732,8 +745,7 @@ structure CFA :> CFA = struct
         | walk (LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, dest, ty, cexp)) =
             (add' (fromRead (dest, ty)); walk cexp)
         | walk (LOOKER (_, _, _, _, cexp)) = walk cexp
-        | walk (ARITH (_, _, dest, ty, cexp)) =
-            (add (Value ty --> dest); walk cexp)
+        | walk (ARITH (_, _, dest, ty, cexp)) = walk cexp
         | walk (PURE ((CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT),
                       _, dest, ty, cexp)) =
             (add' (fromRead (dest, ty)); walk cexp)
@@ -774,6 +786,7 @@ structure CFA :> CFA = struct
              transitivity (v, x);
              propagateValue (v, x))
       and propagateValue (Function (func as (_, _, formals, _, _)), x) =
+        (* TODO: Comments *)
             forallUsesOf x
               (fn APP (_, f, args) =>
                     if LV.same (x, varOf f)

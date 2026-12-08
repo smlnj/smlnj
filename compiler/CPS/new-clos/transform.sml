@@ -470,17 +470,13 @@ end = struct
              | Create _ => raise impossible
                  "accessFrom: cannot select from an unallocated closure"
         fun nexts (e, path, todo) =
-          (case EnvID.Map.find (heap, e)
-             of SOME (obj as D.Record (slots, _)) =>
-                  List.foldri (fn (i, s, todo) =>
-                    (s, select (e, obj, path, i)) :: todo
-                  ) todo slots
-              | SOME (obj as D.RawBlock (slots, _)) =>
-                  List.foldri (fn (i, s, todo) =>
-                    (s, select (e, obj, path, i)) :: todo
-                  ) todo slots
-              | NONE => raise impossible
-                  ("accessFrom: missing environment " ^ EnvID.toString e))
+          case EnvID.Map.find (heap, e)
+            of SOME obj =>
+                 List.foldri (fn (i, s, todo) =>
+                   (s, select (e, obj, path, i)) :: todo
+                 ) todo (D.objectSlots obj)
+             | NONE => raise impossible
+                 ("accessFrom: missing environment " ^ EnvID.toString e)
         fun bfs ([], [], access, _) = access
           (* Finish this level, including protocol expansions, before
            * following another heap selection. *)
@@ -791,12 +787,22 @@ end = struct
     let val D.T { heap, ... } = dec
         val object = EnvID.Map.lookup (heap, e)
         (* FIXME: if there is mutbox to allocate, need to allocate here *)
-        val (fields, recKind) =
-          (case object
-             of D.Record (slots, _) => (map (#1 o slotToVal ctx) slots, reckindOf kind)
-              | D.RawBlock (vs, rk) => (map (#1 o slotToVal ctx) vs, rk))
-          (* ignoring the type since it is implied in the object kind *)
-        val (hdr, env as (ctx, dec, web, syn), fields) = fixfields (env, fields)
+        val (ptrs, raws, recKind) =
+          case object
+            of D.Record (slots, _) => (slots, [], reckindOf kind)
+             | D.RawBlock (slots, rk) => ([], slots, rk)
+             | D.MixedBlock (ptrs, raws, _) =>
+                 (ptrs, raws, CPS.RK_MIXED {
+                   ptrLen=length ptrs, rawLen=length raws
+                 })
+        (* Raw fields need typed selections; record access paths perform
+         * uniform loads and cannot supply floating-point values. *)
+        val (rawHdr, env, rawFields) =
+          fixrecord (env, CPS.RK_RAWBLOCK, map (slotToVal ctx) raws)
+        val (ptrHdr, env as (ctx, dec, web, syn), fields) =
+          fixfields (env, map (#1 o slotToVal ctx) ptrs)
+        val fields = fields @ rawFields
+        val hdr = rawHdr o ptrHdr
         val name = varOfEnv e
         val hdr =
           if null fields then
