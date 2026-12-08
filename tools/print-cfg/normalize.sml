@@ -36,9 +36,9 @@ structure Normalize : sig
           fun cvtExp (C.VAR{name}) = C.VAR{name = rn name}
             | cvtExp (C.LABEL{name}) = C.LABEL{name = rn name}
             | cvtExp (e as C.NUM _) = e
-	    | cvtExp (C.LOOKER{oper, args}) = C.LOOKER{oper = oper, args = cvtExps args}
-	    | cvtExp (C.PURE{oper, args}) = C.PURE{oper = oper, args = cvtExps args}
-	    | cvtExp (C.SELECT{idx, arg}) = C.SELECT{idx = idx, arg = cvtExp arg}
+            | cvtExp (C.LOOKER{oper, args}) = C.LOOKER{oper = oper, args = cvtExps args}
+            | cvtExp (C.PURE{oper, args}) = C.PURE{oper = oper, args = cvtExps args}
+            | cvtExp (C.SELECT{idx, arg}) = C.SELECT{idx = idx, arg = cvtExp arg}
             | cvtExp (e as C.UNDEF _) = e
           and cvtExps args = List.map cvtExp args
           fun cvtParam {name, ty} = {name = rn name, ty = ty}
@@ -71,7 +71,7 @@ structure Normalize : sig
                     live = List.map cvtParam live,
                     k = cvtStm k
                   }
-	    | cvtStm (stm as C.UNREACHABLE) = stm
+            | cvtStm (stm as C.UNREACHABLE) = stm
           fun cvtFrag (C.Frag{kind, lab, params, body}) = C.Frag{
                   kind = kind, lab = rn lab,
                   params = List.map cvtParam params,
