@@ -105,6 +105,14 @@ Here is an update to the entry
 == Recent updates
 
 //--------------------------------------------------------------------
+[2026-12-7]::
++
+Add `UNDEF` constructor to **CFG** IR.  This can be used to pad out
+argument lists.
++
+owner:cs.uchicago.edu/~jhr[John Reppy]
+
+//--------------------------------------------------------------------
 [2026-12-1]::
 +
 Added a label field for `APP` and `SETTER` expressions in the CPS IR.
