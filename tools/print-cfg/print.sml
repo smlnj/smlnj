@@ -167,6 +167,12 @@ structure Print : sig
       | pureToString (P.RAW_SELECT{kind, sz, offset}) =
           concat("select_" :: numkind2s(kind, sz) @ ["@", i2s offset])
 
+    fun tyToString (C.NUMt{sz}) = "i" ^ Int.toString sz
+      | tyToString (C.FLTt{sz}) = "f" ^ Int.toString sz
+      | tyToString C.PTRt = "ptr"
+      | tyToString C.LABt = "label"
+      | tyToString C.TAGt = "int"
+
     fun expToString e = (case e
            of C.VAR{name} => LV.toString name
             | C.LABEL{name} => "L_" ^ LV.toString name
@@ -175,17 +181,12 @@ structure Print : sig
             | C.LOOKER{oper, args} => appToS(lookerToString oper, args)
             | C.PURE{oper, args} => appToS(pureToString oper, args)
             | C.SELECT{idx, arg} => appToS("#" ^ i2s idx, [arg])
+            | C.UNDEF ty => "undef:" ^ tyToString ty
           (* end case *))
 
     and appToS (prefix, es) = String.concat[
             prefix, "(", String.concatWithMap "," expToString es, ")"
           ]
-
-    fun tyToString (C.NUMt{sz}) = "i" ^ Int.toString sz
-      | tyToString (C.FLTt{sz}) = "f" ^ Int.toString sz
-      | tyToString C.PTRt = "ptr"
-      | tyToString C.LABt = "label"
-      | tyToString C.TAGt = "int"
 
     fun paramToString {name, ty} = concat[LV.toString name, ":", tyToString ty]
 
@@ -290,6 +291,7 @@ structure Print : sig
                             say " -> "; sayList sayParam results; say "\n";
 (* FIXME: print live set too *)
                             pr k)
+                        | C.UNREACHABLE => say "unreachable\n"
                       (* end case *))
                 in
                   pr

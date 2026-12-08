@@ -180,6 +180,7 @@ structure PPCfg : sig
             | C.LOOKER{oper, args} => appToS(lookerToString oper, args)
             | C.PURE{oper, args} => appToS(pureToString oper, args)
             | C.SELECT{idx, arg} => appToS("#" ^ i2s idx, [arg])
+            | C.UNDEF ty => ("undef:" ^ CFGUtil.tyToString ty)
           (* end case *))
 
     and appToS (prefix, es) = String.concat[
@@ -290,6 +291,7 @@ structure PPCfg : sig
                       say " -> "; sayList sayParam results; say "\n";
 (* FIXME: print live set too *)
                       pr k)
+                  | C.UNREACHABLE => say "unreachable\n"
                 (* end case *))
           in
             pr

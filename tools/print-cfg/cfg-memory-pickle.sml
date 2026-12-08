@@ -8,6 +8,7 @@ structure LambdaVarMemoryPickle : LAMBDA_VAR_PICKLE
   where type outstream = ASDLMemoryPickle.outstream = struct
     type instream = ASDLMemoryPickle.instream
     type outstream = ASDLMemoryPickle.outstream
+
     val read_lvar = LambdaVarPickle.read_lvar ASDLMemoryPickle.input1
     val write_lvar = LambdaVarPickle.write_lvar ASDLMemoryPickle.output1
   end
@@ -686,6 +687,7 @@ structure CFGMemoryPickle : CFGPICKLE
               in
                 CFG.SELECT {idx = idx, arg = arg}
               end
+            | 0w7 => let val x0 = read_ty inS in CFG.UNDEF (x0) end
             | _ => raise ASDL.DecodeError)
     fun read_stm (inS : instream) = (case ASDLMemoryPickle.readTag8 inS
            of 0w1 => let
@@ -781,6 +783,7 @@ structure CFGMemoryPickle : CFGPICKLE
                     live = live,
                     k = k}
               end
+            | 0w12 => CFG.UNREACHABLE
             | _ => raise ASDL.DecodeError)
     fun read_frag (inS : instream) = let
           val kind = read_frag_kind inS
@@ -855,7 +858,8 @@ structure CFGMemoryPickle : CFGPICKLE
             | CFG.SELECT{idx, arg} => (
               ASDLMemoryPickle.writeTag8 (outS, 0w6);
               ASDLMemoryPickle.writeInt (outS, idx);
-              write_exp (outS, arg)))
+              write_exp (outS, arg))
+            | CFG.UNDEF x0 => (ASDLMemoryPickle.writeTag8 (outS, 0w7); write_ty (outS, x0)))
     fun write_stm (outS : outstream, obj) = (case obj
            of CFG.LET(x0, x1, x2) => (
               ASDLMemoryPickle.writeTag8 (outS, 0w1);
@@ -918,7 +922,8 @@ structure CFGMemoryPickle : CFGPICKLE
               writeSeq write_exp (outS, args);
               writeSeq write_param (outS, results);
               writeSeq write_param (outS, live);
-              write_stm (outS, k)))
+              write_stm (outS, k))
+            | CFG.UNREACHABLE => ASDLMemoryPickle.writeTag8 (outS, 0w12))
     fun write_frag (outS : outstream, obj) = let
           val CFG.Frag{kind, lab, params, body} = obj
           in
