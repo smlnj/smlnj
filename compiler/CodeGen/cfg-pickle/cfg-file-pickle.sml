@@ -686,6 +686,7 @@ structure CFGFilePickle : CFGPICKLE
               in
                 CFG.SELECT {idx = idx, arg = arg}
               end
+            | 0w7 => let val x0 = read_ty inS in CFG.UNDEF (x0) end
             | _ => raise ASDL.DecodeError)
     fun read_stm (inS : instream) = (case ASDLFilePickle.readTag8 inS
            of 0w1 => let
@@ -855,7 +856,8 @@ structure CFGFilePickle : CFGPICKLE
             | CFG.SELECT{idx, arg} => (
               ASDLFilePickle.writeTag8 (outS, 0w6);
               ASDLFilePickle.writeInt (outS, idx);
-              write_exp (outS, arg)))
+              write_exp (outS, arg))
+            | CFG.UNDEF x0 => (ASDLFilePickle.writeTag8 (outS, 0w7); write_ty (outS, x0)))
     fun write_stm (outS : outstream, obj) = (case obj
            of CFG.LET(x0, x1, x2) => (
               ASDLFilePickle.writeTag8 (outS, 0w1);
