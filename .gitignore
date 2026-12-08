@@ -101,6 +101,12 @@ sml.bin.*
 /bin/
 /lib/
 /include/
+compiler/CodeGen/asdl/cfg-file-pickle.sml
+compiler/CodeGen/asdl/cfg-memory-pickle.sml
+compiler/CodeGen/asdl/cfg-pickle.sig
+compiler/CodeGen/asdl/cfg.cpp
+compiler/CodeGen/asdl/cfg.hpp
+compiler/CodeGen/asdl/cfg.sml
 llvm/build/
 llvm/.cache
 runtime/bin/
