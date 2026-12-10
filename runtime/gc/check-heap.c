@@ -273,11 +273,11 @@ PVT void CheckMixedArena (arena_t *ap)
 	    switch (GET_LEN(desc)) {
 	      case SEQ_poly:
 		if (GET_TAG(desc) == DTAG_arr_hdr) {
-		    CheckPtr (p, *p, gen, OBJC_record, OBJC_ARRFLG);
+		    CheckPtr (p, *p, gen, OBJC_mixed, OBJC_ARRFLG);
                 }
 		else {
                     /* polymorphic-vector data is represented as a tuple */
-		    CheckPtr (p, *p, gen, OBJC_record, OBJC_RECFLG|OBJC_PAIRFLG);
+		    CheckPtr (p, *p, gen, OBJC_mixed, OBJC_RECFLG|OBJC_PAIRFLG);
                 }
 		break;
 	      case SEQ_word8:
@@ -320,7 +320,7 @@ PVT void CheckMixedArena (arena_t *ap)
 		    return;
 		}
 		else if (isBOXED(w)) {
-		    CheckPtr(p, w, gen, OBJC_record, OBJC_any);
+		    CheckPtr(p, w, gen, OBJC_mixed, OBJC_any);
 		}
 	    }
             /* skip the raw part */
