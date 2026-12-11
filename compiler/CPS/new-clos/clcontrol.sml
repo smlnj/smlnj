@@ -52,8 +52,8 @@ structure CLControl : CLCONTROL = struct
 
   val debug = new (b, "debug", "enable closure diagnostics and checks", false)
   val enable = new (b, "enable", "enable new closure converter", true)
-  val showWeb = new (b, "show-web", "dump call web", false)
-  val showDecision = new (b, "dump-decision", "dump decision", false)
+  val showWeb = new (b, "show-web", "show call web", false)
+  val showDecision = new (b, "show-decision", "show decision", false)
   val warnPath =
       new (b, "warn-path", "emit warning for long access paths", false)
 end

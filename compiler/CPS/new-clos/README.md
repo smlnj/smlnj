@@ -32,22 +32,3 @@ The implementation follows the same structure.
   - These options can also be controlled from the command line,
     e.g., `sml -Ccl.enable=true`.
 
-## Reading the Implementation
-
-Start with `closure.sml` for the ordering of the passes. Classification changes
-function kinds and removes unused bindings before `../analysis/syntactic.sml`
-builds the cache. CFA, webs, control flow, and layout selection then describe
-that same input program. Transformation executes the decision maps, and
-`UnRebind` restores globally unique binding names afterward.
-
-The inline comments describe the implementation's contracts and heuristics.
-The paper supplies the broader motivation, but the code also has conservative
-cases and implementation choices that do not correspond one-to-one with the
-presentation in the paper. In particular, the CFA here is the sparse 0-CFA
-used by this converter; it is not the context-sensitive solver from the
-m-CFA work.
-
-Use `-Ccl.debug=true` for internal diagnostics and optional checks. Debug
-callbacks receive the stream chosen by `ClosureUtil.debugOut`; they do not
-own or close that stream. `-Ccl.show-web=true`, `-Ccl.dump-decision=true`, and
-`-Ccl.warn-path=true` are independent controls for specific reports.
