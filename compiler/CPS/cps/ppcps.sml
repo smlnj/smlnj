@@ -186,7 +186,7 @@ structure PPCps : PPCPS =
       | fkToString KNOWN_TAIL = "known_tail"
       | fkToString KNOWN_CONT = "known_cont"
       | fkToString ESCAPE = "std"
-      | fkToString NO_INLINE_INTO = "noinline"
+      | fkToString NO_INLINE_INTO = "no_inline_into"
 
     fun show0 say = let
 	  fun sayc (#"\n") = say "\\n"
