@@ -12,10 +12,15 @@ structure SyntacticInfo :> sig
     type t
 
     val fromExp : CPS.cexp -> t
+      (* get the group bound by a FIX *)
     val wrap : CPS.label -> t
+      (* wrap a FIX label as a group *)
     val unwrap : t -> CPS.label
+      (* get the group's FIX label *)
     val toString : t -> string
+      (* format a group name *)
     val equal : t * t -> bool
+      (* test whether two groups are the same *)
 
     structure Map : ORD_MAP where type Key.ord_key = t
     structure Set : ORD_SET where type Key.ord_key = t
@@ -27,41 +32,74 @@ structure SyntacticInfo :> sig
   exception SyntacticInfo
 
   val calculate     : CPS.function -> t
+    (* collect the info *)
   val typeof        : t -> CPS.lvar -> CPS.cty
-  (* defSite x is the enclosing function of x's defintion site *)
+    (* look up the CPS type for a variable *)
   val defSite       : t -> CPS.lvar -> CPS.function
+    (* defSite x is the enclosing function of x *)
   val useSites      : t -> CPS.lvar -> CPS.FunSet.set
+    (* return the functions immediately containing uses of this variable *)
   val usePoints     : t -> CPS.lvar -> CPS.Set.set
+    (* return the expressions that use this variable *)
   val knownFun      : t -> CPS.lvar -> CPS.function option
+    (* look up a function binding *)
   val isTopLevel    : t -> CPS.function -> bool
+    (* test whether this is the top-level function *)
   val binderOf      : t -> CPS.function -> CPS.function option
+    (* return the enclosing function, or NONE for the top-level function *)
   val userBinderOf  : t -> CPS.function -> CPS.function option
+    (* find the enclosing user function *)
   val fv            : t -> CPS.function -> LambdaVar.Set.set
+    (* get the free variables, including names from the recursive group *)
   val groupOf       : t -> CPS.function -> Group.t
+    (* get the function's recursive group *)
   val groupOfExp    : t -> CPS.cexp -> Group.t
+    (* get the group bound by a FIX *)
   val depthOf       : t -> CPS.function -> int
+    (* return the function nesting depth, with the top level at zero *)
   val groupFV       : t -> Group.t -> LambdaVar.Set.set
+    (* get the group's free variables, excluding its own names *)
   val isContGroup   : t -> Group.t -> bool
+    (* test whether the group consists of (a single) continuation *)
   val groupFun      : t -> Group.t -> CPS.function vector
+    (* get the functions in a group *)
   val groupExp      : t -> Group.t -> CPS.cexp
+    (* get the FIX that binds this group *)
   val enclosing     : t -> CPS.cexp -> CPS.function
+    (* find the enclosing function of an expression *)
   val enclosingUser : t -> CPS.cexp -> CPS.function
+    (* find the enclosing user function of an expression *)
   val returnCont    : t -> CPS.cexp -> CPS.lvar option
+    (* get the enclosing user function's return continuation, if any *)
   val appF          : t -> (CPS.function -> unit) -> unit
+    (* visit each nested function, excluding the top-level function *)
   val foldF         : t -> (CPS.function * 'a -> 'a) -> 'a -> 'a
+    (* fold over the nested functions, excluding the top-level function *)
   val appV          : t -> (CPS.lvar -> unit) -> unit
+    (* visit each variable binding *)
   val foldV         : t -> (CPS.lvar * 'a -> 'a) -> 'a -> 'a
+    (* fold over the variable bindings *)
   val appApp        : t -> ((CPS.label * CPS.value * CPS.value list) -> unit) -> unit
+    (* visit each call *)
   val foldApp       : t -> ((CPS.label * CPS.value * CPS.value list) * 'a -> 'a)
                        -> 'a -> 'a
+    (* fold over the calls *)
   val appExp        : t -> (CPS.cexp -> unit) -> unit
+    (* visit each expression *)
   val foldExp       : t -> (CPS.cexp * 'a -> 'a) -> 'a -> 'a
+    (* fold over the expressions *)
   val functions     : t -> CPS.function vector
+    (* return all nested functions, excluding the top-level function *)
   val groups        : t -> Group.t vector
+    (* get all recursive groups *)
   val topLevel      : t -> CPS.function
+    (* get the top-level function *)
   val numVars       : t -> int
+    (* count recorded bindings; the top-level function's name is excluded *)
   val numFuns       : t -> int
+    (* count nested functions, excluding the top-level function *)
   val dump          : t -> unit
+    (* print the syntactic information *)
 end = struct
   structure Group :> sig
     (* a group is represented by the label of the letfun *)
@@ -117,8 +155,16 @@ end = struct
     lam0: CPS.function
   }
 
+  (* get the CPS type of a function binding *)
   fun kindToCty ((CPS.CONT | CPS.KNOWN_CONT), tys) = CPS.CNTt tys
     | kindToCty _ = CPS.FUNt
+
+  (* val add = LV.Set.add *)
+  (* val subtract = LV.Set.subtract *)
+  (* fun subtracts (set, xs) = foldr LV.Set.subtract' set xs *)
+  (* fun addV (m, CPS.VAR v) = add (m, v) *)
+  (*   | addV (m, _) = m *)
+  (* fun addVs (m, vs) = foldr (fn (v, m) => addV (m, v)) m vs *)
 
   exception SyntacticInfo
   fun calculate (cps: CPS.function) : t =
@@ -128,18 +174,22 @@ end = struct
       val expTbl = CPS.Tbl.mkTable (32, SyntacticInfo)
       val grpTbl = Group.Tbl.mkTable (32, SyntacticInfo)
       val grps = ref ([]: Group.t list)
+      (* add a group to the traversal's group list *)
       fun prependGrp group = grps := group :: !grps
 
+      (* record a variable binding *)
       fun newVar currF (var, ty) =
         LV.Tbl.insert varTbl
           (var, { ty=ty, def=currF, uses=CPS.Set.empty, knownfun=NONE })
 
+      (* record a function binding *)
       fun newVarF currF (f as (kind, name, _, tys, _)) =
         let val ty = kindToCty (kind, tys)
         in  LV.Tbl.insert varTbl
               (name, { ty=ty, def=currF, uses=CPS.Set.empty, knownfun=SOME f })
         end
 
+      (* record a variable use at this expression *)
       fun useVar exp (CPS.VAR var) =
             let val { ty, def, uses, knownfun } = LV.Tbl.lookup varTbl var
                   handle SyntacticInfo =>
@@ -150,23 +200,32 @@ end = struct
             end
         | useVar _ _ = ()
 
+      (* record a recursive group *)
       fun newGrp (label, bindings, fv, exp) =
         (Group.Tbl.insert grpTbl
            (Group.wrap label,
             { functions=Vector.fromList bindings, fv=fv, exp=exp }))
 
+      (* combine two use intervals *)
       fun mergeLT ((fut1, lut1), (fut2, lut2)) =
         (Int.min (fut1, fut2), Int.max(lut1, lut2))
 
+      (* combine free-variable sets *)
       val union = LV.Set.union
+      (* add a variable to the free-variable set *)
       fun add (m, v, depth) = LV.Set.add (m, v)
+      (* remove a locally bound variable from the free variables *)
       fun subtract (m, v) = LV.Set.subtract (m, v)
+      (* remove locally bound variables from the free variables *)
       fun subtracts (m, xs) = LV.Set.subtractList (m, xs)
+      (* add an operand's free variables *)
       fun addV (m, CPS.VAR v, depth) = add (m, v, depth)
         | addV (m, _, _) = m
+      (* add the operands' free variables *)
       fun addVs (m, vs, depth) =
         foldl (fn (v, m) => addV (m, v, depth)) m vs
 
+      (* collect information for a nested function and return its free variables *)
       fun walkF
         (parent, label, depth)
         (function as (kind, name, args, tys, body)) =
@@ -189,10 +248,12 @@ end = struct
                            depth=depth }: fun_info);
             fv
         end
+      (* collect information for a function body *)
       and walkE (currF, depth) =
         let
           val newVar' = newVar currF
           val newVarF' = newVarF currF
+          (* record bindings and uses, and return the free variables *)
           fun exp e =
             (CPS.Tbl.insert expTbl (e, { enclosing=currF });
              case e
@@ -272,7 +333,8 @@ end = struct
                              raise SyntacticInfo)
 
   fun enclosingUser (T { expTbl, funTbl, ...}) e =
-    let fun walkUp (f as ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _)) =
+    let (* find the nearest user function *)
+        fun walkUp (f as ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _)) =
               let val binder = #binder (CPS.FunTbl.lookup funTbl f)
               in  walkUp binder
               end
@@ -287,6 +349,7 @@ end = struct
            | _ => NONE
     end
 
+  (* collect the enclosing functions of a set of use expressions *)
   fun enclosingFs (t, usePoints) =
     CPS.Set.foldl (fn (p, set) => CPS.FunSet.add (set, enclosing t p))
                    CPS.FunSet.empty
@@ -331,7 +394,8 @@ end = struct
     if LV.same (#2 lam0, #2 f) then
       NONE
     else
-      let fun walkUp (f as ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _)) =
+      let (* find the nearest user function *)
+          fun walkUp (f as ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _)) =
                 let val binder = #binder (CPS.FunTbl.lookup funTbl f)
                 in  walkUp binder
                 end
@@ -392,8 +456,11 @@ end = struct
 
   fun dump (t as (T { funTbl, varTbl, ... })) =
     let val p = print
+        (* format a diagnostic list *)
         fun lst xs = "[" ^ String.concatWith ", " xs ^ "]"
+        (* get a function's name for diagnostics *)
         val funName = LV.lvarName o (#2: CPS.function -> CPS.lvar)
+        (* print a function's information *)
         fun pF (function: CPS.function, { binder, fv, group, depth }) =
           (p (concat ["fun ", funName function,
                       " of group ", Group.toString group,
@@ -402,6 +469,7 @@ end = struct
            p "; ";
            p ("fv: " ^ lst (map LV.lvarName (LV.Set.toList fv)));
            p "\n")
+        (* print a variable's information *)
         fun pV (var, { ty, def, uses, knownfun }) =
           (p ("var " ^ LV.lvarName var ^ CPSUtil.ctyToString ty ^ ": ");
            (case knownfun

@@ -33,12 +33,6 @@ type ltset = IS.set
 type vnum = CPS.lvar * ltset
 (* lifetime map *)
 type ltmap = ltset LM.map
-(* free variable info *)
-type fvinfo = {
-  fv: ltmap, lv : CPS.lvar list option, sz : int * int, fs: CPS.function list,
-  fr: bool
-}
-
 (** [partitionMap f lst] returns a pair [(left, right)] where
  *    left  = [ y | f(x) = SOME y for x in lst]
  *    right = [ x | f(x) = NONE   for x in lst] *)
@@ -1137,11 +1131,9 @@ in (* local *)
 
 functor DecideClosureFn(MachSpec: MACH_SPEC) :> sig
   val decide : CPS.function
-             * S.t
+             * SyntacticInfo.t
              * Web.ctx
-             * (CPS.function -> snum)   (* stage number *)
-             * (CPS.function -> fvinfo) (* free variable *)
-             * (CPS.function -> bool)   (* is known function? *)
+             * (CPS.function -> FreeAnalysis.finfo)
              * (Web.t -> WebConvention.t)
              -> ClosureDecision.t
 end = struct
@@ -1175,10 +1167,7 @@ end = struct
     parentCSf : D.slot list,           (* floating-point callee saves *)
     returnCNT : CPS.lvar option,       (* return continuation of enclosing *)
     closures  : D.closure list,        (* closures that are in scope *)
-    stageNum  : CPS.function -> snum,  (* get stage number of a function *)
-    freevars  : CPS.function -> fvinfo,(* get free vars of a functino *)
-    isKnownF  : CPS.function -> bool,  (* ekfuns: marked across a stage
-                                        * extension by free analysis *)
+    finfo     : CPS.function -> FreeAnalysis.finfo,
     webconv   : Web.t -> WebConvention.t (* spreading decision *)
   ) : D.closure list * D.t =
     let val _ = LOG (fn out => (
@@ -1233,8 +1222,7 @@ end = struct
          ********************************************************************)
         val knownB  =
           map (fn f =>
-            let val {fv=fv, lv=loopFV, sz=frameSz, fs=fs, fr=_} = freevars f
-                val fv = fv and loopFV = Option.map LS.fromList loopFV
+            let val {fv, lv=loopFV, sz=frameSz, fs, ...} = #fvinfo (finfo f)
                 val (knownFV, otherFV) = partitionV isKnownV fv
             in  { f=f, knownFV=knownFV, otherFV=otherFV, loopFV=loopFV,
                   frameSz=frameSz, innerFs=fs }
@@ -1347,7 +1335,7 @@ end = struct
                   val fpfree = removeS' (returnCSf, fpfree)
 
                   (* the stage number of the current function *)
-                  val sn = stageNum f
+                  val {sn, ekfun, ...} = finfo f
                   fun deeplut (_, set) = lutOf set > sn
                   fun deepfut (_, set) = futOf set > sn
 
@@ -1406,7 +1394,7 @@ end = struct
                            in  (gpfreePart, partitionS deeplut fpfree, true)
                            end
                        | NONE =>
-                           if isKnownF f then
+                           if ekfun then
                              (* if the function is free in some function and it
                               * is not recursive, spill everything *)
                              ((gpfree, SM.empty), (fpfree, SM.empty), isRec)
@@ -1493,8 +1481,7 @@ end = struct
         (* get the set of free variables for escaping functions *)
         val (escapeFree, isFrequentlyCalled) =
           let fun collect (f, (escapeFree, isFreq)) =
-                let val {fv, fr, ...} = freevars f
-                    val sn = stageNum f
+                let val {fvinfo={fv, fr, ...}, sn, ...} = finfo f
                     val freq = fr andalso finalStage (fv, sn)
                     val () = if freq then LOG (fn out =>(
                       say' (out, [LV.lvarName (#2 f), " is compressed\n"])
@@ -1541,8 +1528,7 @@ end = struct
 
         val (contB, contFree, adjustCSg, adjustCSf, magicFlag, contSN) =
           let fun collect (f, (contB, contFree, csg, csf, magic, _)) =
-                let val {fv, lv=_, sz=(gsz, _), fs=_, fr=_} = freevars f
-                    val sn = stageNum f
+                let val {fvinfo={fv, sz=(gsz, _), ...}, sn, ...} = finfo f
                     val (csg, csf, magic) =
                       case #1 f
                         of CPS.KNOWN_CONT =>
@@ -1588,10 +1574,11 @@ end = struct
                        ([], LM.empty, maxgpregs, maxfpregs, true, NONE)
                        contB
           end
-        (* It is unclear to me what magicFlag is supposed to mean. It is only
-         * true when the continuation is _not_ a KNOWN_CONT (i.e., joint point)
-         * and the continuation's stage number is 1 more than the enclosing
-         * function's. This could represent that this is the _first_
+        (* It is unclear to me what magicFlag is supposed to mean. The
+         * calculation comes from the original implementation by Zhong Shao.
+         * It is only true when the continuation is _not_ a KNOWN_CONT (i.e.,
+         * joint point) and the continuation's stage number is 1 more than the
+         * enclosing function's. This could represent that this is the _first_
          * continuation in the body of a function, but I don't see the
          * significance of it. *)
 
@@ -1599,8 +1586,7 @@ end = struct
           say (out, " contFree="); sayFVMap (out, contFree);
           say (out, " adjustCSg="); say (out, (iStr adjustCSg));
           say (out, " adjustCSf="); say (out, (iStr adjustCSf));
-          say (out, " magicFlag=");
-          say (out, (if magicFlag then "true" else "false"));
+          say (out, " magicFlag="); say (out, Bool.toString magicFlag);
           say (out, "\n")))
 
         (* get the true set of free variables for continuation functions *)
@@ -2007,19 +1993,11 @@ end = struct
     in  (map #2 closures, D.T { repr=repr, allo=allo, heap=heap })
     end
 
-  fun decide (cps: CPS.function, syn, web, snum, nfreevars, ekfuns, webconv) =
-    let (* check this *)
-        fun ensureCS (gpbase, fpbase) = (gpbase, fpbase)
-          (* let fun ensureSz (n, []) = List.tabulate (n, fn _ => D.Null) *)
-          (*       | ensureSz (0, n) = [] *)
-          (*       | ensureSz (n, x :: xs) = x :: ensureSz (n - 1, xs) *)
-          (* in  (ensureSz (numCSgpregs, gpbase), ensureSz (numCSfpregs, fpbase)) *)
-          (* end *)
-        (* fun ensureCS (gpbase, fpbase) = (gpbase, fpbase) *)
-        fun fetchContCS (D.T { repr, ...}, f) =
+  fun decide (cps: CPS.function, syn, web, finfo, webconv) =
+    let fun fetchContCS (D.T { repr, ...}, f) =
           case CPS.FunMap.lookup (repr, f)
             of D.Closure { env=D.Flat slots, ... } =>
-                 ensureCS (List.partition isMLSlot slots)
+                 List.partition isMLSlot slots
              | _ => raise impossible "fetchCS on non-continuation"
         and fetchUserCS (dec, f as (_, _, v::_, CPS.CNTt _::_,_)) =
               (List.tabulate (numCSgpregs, fn i => D.Expand (v, i, bogusTy)), [])
@@ -2044,7 +2022,7 @@ end = struct
              | _ => fetchUserReturn f
 
         fun walkF (f as (kind, name, args, tys, body), dec) =
-              let val bodySN = snum f
+              let val bodySN = #sn (finfo f)
                   val (bodyCSg, bodyCSf) = fetchCS (dec, f)
                   val returnCNT = fetchReturn f
                   val D.T {repr, ...} = dec
@@ -2061,8 +2039,7 @@ end = struct
                 | go cls (fix as CPS.FIX (functions, exp), dec) =
                     let val (cls', dec) = makeEnv (
                           dec, syn, web, S.Group.fromExp fix, functions, bodySN,
-                          bodyCSg, bodyCSf, returnCNT, cls, snum,
-                          nfreevars, ekfuns, webconv
+                          bodyCSg, bodyCSf, returnCNT, cls, finfo, webconv
                         )
                         val _ = LOG(fn out => (
                           say (out, "makeEnv finishes:\n");
@@ -2096,7 +2073,7 @@ end = struct
           end
         val initial =
           D.T { repr=CPS.FunMap.empty, allo=S.Group.Map.empty, heap=D.EnvID.Map.empty }
-        val bodySN = snum cps
+        val bodySN = #sn (finfo cps)
         val (bodyCSg, bodyCSf) = fetchCS (initial, cps)
         val returnCNT = fetchReturn cps
     in  walkE (initial, #5 cps, bodySN, bodyCSg, bodyCSf, returnCNT, [])

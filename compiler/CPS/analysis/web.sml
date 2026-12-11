@@ -17,47 +17,72 @@ structure Web :> sig
     = Clean
         (* No storage or external-flow restriction on specialization. *)
     | Boxed
-        (* Used in a data structure (see processBox), which restrict
-         * the representations we can choose for the web. *)
+        (* Used in a data structure, which restrict the representations we can
+         * choose for functions in this web (but not for their calling
+         * conventions). *)
     | Escaped
-        (* Requires the standard interface because external flow can reach
-         * this web. *)
+        (* Requires the standard calling convention and standard representation.
+         *)
 
+  (* The information for a web. All functions and variables are partitioned into
+   * disjoint webs. *)
   type info = {
     defs: CPS.function vector,
+      (* the functions in this web *)
     uses: CPS.lvar vector,
+      (* the variables in this web *)
     pollution: pollution,
+      (* kind of pollution *)
     kind: kind
+      (* user or cont *)
   }
 
-  (* TODO: Comments *)
-
   val calculate : CFA.result * SyntacticInfo.t -> ctx
+    (* derive webs from the flow analysis *)
 
   val webOfVar : ctx * CPS.lvar -> t option
+    (* look up a variable's web, if it has one *)
   val webOfFun : ctx * CPS.function -> t
+    (* look up a function's web *)
   val callee   : ctx * CPS.lvar -> CPS.function list option
+    (* get the complete set of possible callees, when known *)
   val stduser  : ctx -> t
+    (* get the web for escaped user functions *)
   val stdcont  : ctx -> t
+    (* get the web for escaped continuations *)
 
   val id        : t -> id
+    (* get the web's identifier within its context *)
   val defs      : t -> CPS.function vector
+    (* get the functions in the web *)
   val uses      : t -> CPS.lvar vector
+    (* get the variables in the web *)
   val content   : t -> info
+    (* get the web's information *)
   val pollution : t -> pollution
+    (* get the web's pollution *)
   val isClean   : t -> bool
+    (* test whether the web is clean *)
   val kind      : t -> kind
+    (* get the web's user or continuation kind *)
 
   val kindOfCty : CPS.cty -> kind
+    (* classify a CPS type as user or continuation *)
 
   val fold : (id * t * 'a -> 'a) -> 'a -> ctx -> 'a
+    (* fold over the webs in a context *)
   val same : t * t -> bool
+    (* test whether two webs are the same *)
 
   val toString : t -> string
+    (* format the web's information *)
 
   val dumpTo   : TextIO.outstream * ctx -> unit
+    (* print all webs to the given stream *)
   val dump     : ctx -> unit
+    (* print all webs to standard output *)
   val dump'    : t   -> unit
+    (* print all webs in this web's context *)
 
   structure Map : ORD_MAP where type Key.ord_key = t
   structure Set : ORD_SET where type Key.ord_key = t

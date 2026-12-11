@@ -7,8 +7,6 @@
  * a closure object.
  *)
 
-(* A convention fixes the interface shared by a web. Layout selection later
- * chooses which captured values occupy that interface. *)
 structure WebConvention :> sig
   datatype t
     = Boxed of { needscode: bool }

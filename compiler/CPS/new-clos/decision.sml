@@ -60,8 +60,7 @@ structure ClosureDecision = struct
     | NullGP
         (* Padding for a general-purpose slot unused by this function. *)
     | NullFP
-        (* Padding for an unused floating-point slot. Both kinds of padding
-         * preserve the web's interface without capturing another value. *)
+        (* Padding for an unused floating-point slot. *)
 
   datatype object = Record of slot list * bool (* shared *)
                   | RawBlock of slot list * CPS.record_kind

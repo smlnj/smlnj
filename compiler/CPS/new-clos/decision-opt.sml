@@ -5,7 +5,7 @@
  *
  * Perform some simple optimizations for the decided closure representations.
  * Currently, the only optimization is to eliminate shared closures that are
- * only used once.
+ * only used once. This is also the module where mixed closures are generated.
  *)
 
 local
@@ -111,10 +111,6 @@ fun getUsage (repr: D.repr, heap: D.heap): parent EM.map =
 
 fun findUnderused (usage: parent EM.map): ES.set =
   let val small = 1
-      (* Embedding must not change a function's entry environment. Only
-       * objects reached through at most one parent, and never used as an
-       * entry root, qualify here.
-       *)
       fun isUnderused { entries, links } =
         CPS.FunSet.isEmpty entries andalso ES.numItems links <= small
       fun collect (e, usage, set) =
@@ -324,13 +320,6 @@ fun shrinkWeb (_, w: W.t, (repr, heap)) =
                | _ => raise impossible
                    "maxuse: inconsistent spread representations"
         end
-      (* fun shrink (oldGP, oldFP, newGP, newFP) = *)
-      (*   let val repr = Vector.foldl (fn (f, repr) => *)
-      (*           CPS.FunMap.insert (repr, f, shrinkRepr (repr, newGP, newFP)) *)
-      (*         ) repr defs *)
-      (*       val uses = LS.fromList (Vector.toList uses) *)
-      (*   in  ... *)
-      (*   end *)
   in  case pollution
         of (W.Escaped | W.Boxed) => (repr, heap)
          | W.Clean =>
@@ -350,9 +339,6 @@ fun shrinkWeb (_, w: W.t, (repr, heap)) =
                     else
                       (repr, heap)
   end
-
-(* fun shrinkSpread (repr, heap, web) = () *)
-
 
 in (* local *)
 

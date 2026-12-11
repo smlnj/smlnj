@@ -33,8 +33,7 @@ end = struct
   structure Config = Control.CL
   structure LV = LambdaVar
 
-  (* The main procedure -- which discover closure uses, choose layouts, and
-   * execute the decisions. *)
+  (* The main procedure *)
   fun closeCPS (cps: CPS.function): CPS.function =
     let (* Fix the funkind of each function *)
         val cps = FreeAnalysis.classify cps
@@ -52,13 +51,7 @@ end = struct
         (* Derive control-flow graphs from the flow analysis *)
         val clusters = ControlFlow.cluster (syntactic, web)
         val graphs = ControlFlow.convert (clusters, syntactic, web)
-        val (snum', nfreevars', ekfuns) =
-          FreeAnalysis.analyze (syntactic, graphs)
-        val nfreevars' = (fn f =>
-          let val {fv, lv, sz, fs, fr} = nfreevars' f
-          in  {fv=fv, lv=Option.map LambdaVar.Set.toList lv, sz=sz, fs=fs, fr=fr}
-          end
-        )
+        val finfo = FreeAnalysis.analyze (syntactic, graphs)
 
         (* Decide a calling convention for each closure class *)
         val webconv = DecideConvention.decide (syntactic, web, graphs)
@@ -66,7 +59,7 @@ end = struct
         (* Decide a closure layout for each function *)
         val decision =
           DecideClosure.decide (
-            cps, syntactic, web, snum', nfreevars', ekfuns, webconv
+            cps, syntactic, web, finfo, webconv
           )
         val decision = DecisionOpt.optimize decision
         val () =

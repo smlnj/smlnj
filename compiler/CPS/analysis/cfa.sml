@@ -28,6 +28,7 @@
  * after the last use, so that the analysis state, which can be pretty big, can
  * be garbage-collected.
  *)
+
 signature CFA = sig
   type functions = { known: CPS.function list, unknown: bool }
   type variables = { known: CPS.lvar list, escape: bool }
@@ -44,6 +45,7 @@ structure CFA :> CFA = struct
 
   exception Impossible of string
 
+  (* TODO: Feature request *)
   (* C++ Boost's hash_combine *)
   fun hashMix x =
     let val m1 = 0wx21f0aaad
@@ -88,7 +90,7 @@ structure CFA :> CFA = struct
       | RecordAny of int
           (* RecordAny i describes that a field is opaque. Selecting from i gets
            * an Any value. *)
-      | Value     of CPS.cty
+      | Value     of CPS.cty (* TODO: flatten *)
           (* The `Any` value -- an opaque value of the indicated CPS type. The
            * type is useful only to a limited extent here, because the IR has a
            * very loose interpretation of types. *)
@@ -309,42 +311,13 @@ structure CFA :> CFA = struct
       in  queue := fact :: (!queue)
       end
 
-    (* TODO: Try CPS-convert `next`
-     * TODO: Try flatten the case *)
-    fun next ({q1, q2, q3, q4}: t) =
-      let fun next queue =
-            (case !queue
-               of [] => NONE
-                | (fact :: queue') => (queue := queue'; SOME fact))
-      in  case next q4
-            of SOME v => SOME v
-             | NONE =>
-                 (case next q3
-                    of SOME v => SOME v
-                     | NONE =>
-                         (case next q2
-                            of SOME v => SOME v
-                             | NONE => next q1))
-      end
-
-    fun next ({q1, q2, q3, q4}: t) =
-      let fun next (queue, k) =
-            (case !queue
-               of [] => k ()
-                | (fact :: queue') => (queue := queue'; SOME fact))
-      in  next (q4, fn () =>
-            next (q3, fn () =>
-              next (q2, fn () =>
-                next (q1, fn () => NONE))))
-      end
-
     fun next ({q1, q2, q3, q4}: t) =
       (case (q4, q3, q2, q1)
          of (ref (fact :: q4'), _, _, _) => (q4 := q4'; SOME fact)
-          | (_, ref (fact :: q3'), _, _) => (q3 := q3'; SOME fact)
-          | (_, _, ref (fact :: q2'), _) => (q2 := q2'; SOME fact)
-          | (_, _, _, ref (fact :: q1')) => (q1 := q1'; SOME fact)
-          | _ => NONE)
+          | (ref [], ref (fact :: q3'), _, _) => (q3 := q3'; SOME fact)
+          | (ref [], ref [], ref (fact :: q2'), _) => (q2 := q2'; SOME fact)
+          | (ref [], ref [], ref [], ref (fact :: q1')) => (q1 := q1'; SOME fact)
+          | (ref [], ref [], ref [], ref []) => NONE)
 
     fun length ({q1, q2, q3, q4}: t) =
       let fun length (ref lst) = List.length lst
@@ -356,16 +329,30 @@ structure CFA :> CFA = struct
    * work. This prevents repeated discoveries from growing the work list. *)
   structure FactSet :> sig
     type t
-    (* TODO: need comments *)
+      (* the set R = powerset(Fact.t) *)
+
     val mk : int -> t
+      (* allocate a new set; the argument is a size hint *)
     val add            : t -> Fact.t -> bool
+      (* add a fact to the set, returning true if this fact is new *)
     val member         : t -> Fact.t -> bool
+      (* return true if this fact is in the set *)
     val merge          : t -> lvar * lvar -> (Value.t -> unit) -> unit
+      (* `merge set (x, y) f` copies all v --> x into v --> y, for each _new_
+       * fact v --> y, f is applied with v *)
     val forallValuesOf : t -> lvar -> (Value.t -> unit) -> unit
+      (* `forallValuesOf set x f` applies f for all v such that v --> x *)
     val transitivity   : t -> Value.t * lvar -> (Fact.t -> unit) -> unit
+      (* `transivitiy set (v, x) f` adds v --> y to the set for all y such that
+       * x >-> y, applying f for each new v --> y *)
     val lookup : t -> lvar -> functions option
+      (* look up all functions bound to a variable, used to extract the final
+       * result *)
     val getFlow : t -> CPS.function -> variables
+      (* look up all variables bound to a function, used to extract the final
+       * result *)
     val dump : t -> unit
+      (* dump the set to stdout (for debugging) *)
   end = struct
     type t = {
       (* row(i) = { j | i >-> j ∈ R } *)
@@ -449,7 +436,7 @@ structure CFA :> CFA = struct
                        if VS.member (facts2, fact) then
                          ()
                        else
-                         (f fact; VS.add (facts2, fact)) (* TODO: swap *)
+                         (VS.add (facts2, fact); f fact) (* TODO: swap *)
                  in  VS.fold insert () facts1
                  end
       end
@@ -519,18 +506,7 @@ structure CFA :> CFA = struct
                   | v (_, ls) = ls
             in  VS.fold v [] set
             end
-          (* fun rowSizes (x, set, data) = LVS.bucketSizes set @ data *)
-          (* fun storeSizes (x, set, data) = VS.numItems set :: data *)
-          (* fun storeSizes (x, set, data) = valueSetTally set @ data *)
-          (* val () = histogram (LVT.foldi rowSizes [] row) *)
-          (* val () = print "-----------------------------------------\n" *)
-          (* val () = histogram (LVT.foldi storeSizes [] store) *)
-          (* val () = print ("x >-> y: " ^ sum (LVT.foldi rowSizes [] row) ^ "\n") *)
-          (* val () = print ("v --> y: " ^ sum (LVT.foldi storeSizes [] store) ^ "\n") *)
-          (* val () = print ("/-- f: " ^ sum [CPS.FunHashSet.numItems escape] ^ "\n") *)
-          (* val () = print ("--/ v: " ^ sum [LVS.numItems sink] ^ "\n") *)
-      in
-          LVT.appi prow row;
+      in  LVT.appi prow row;
           LVT.appi pstore store;
           puts ["/-- {",
                 String.concatWithMap " " (LV.lvarName o #2)
@@ -544,70 +520,34 @@ structure CFA :> CFA = struct
 
   end
 
-  structure Profiler :> sig
-    type timer
-
-    val fvo : timer
-    val fuo : timer
-    val trans : timer
-    val member : timer
-    val remember : timer
-    val propa : timer
-
-    val profile : timer -> ('a -> 'b) -> ('a -> 'b)
-    val report  : unit -> unit
-
-    val queueHighWater : int -> unit
-  end = struct
-    type timer = Time.time ref
-
-    fun profile timer f a =
-      let
-        val start = Time.now ()
-        val result = f a
-        val stop = Time.now ()
-        val diff = Time.- (stop, start)
-        val () = timer := Time.+ (!timer, diff)
-      in
-        result
-      end
-
-    val fvo = ref Time.zeroTime
-    val fuo = ref Time.zeroTime
-    val trans = ref Time.zeroTime
-    val member = ref Time.zeroTime
-    val remember = ref Time.zeroTime
-    val propa = ref Time.zeroTime
-    val queuehw = ref 0
-
-    fun report () =
-      let val puts = app print
-          (* val () = puts ["fvo :", Time.toString (!fvo), "\n"] *)
-          (* val () = puts ["fuo :", Time.toString (!fuo), "\n"] *)
-          (* val () = puts ["trans :", Time.toString (!trans), "\n"] *)
-          (* val () = puts ["member :", Time.toString (!member), "\n"] *)
-          (* val () = puts ["remember :", Time.toString (!remember), "\n"] *)
-          (* val () = puts ["propa :", Time.toString (!propa), "\n"] *)
-          val () = puts ["high water ", Int.toString (!queuehw), "\n"]
-      in  ()
-      end
-
-    fun queueHighWater curr = queuehw := Int.max (!queuehw, curr)
-  end
-
+  (* Managing the context for the fix-point iteration, containing a fact set, a
+   * work-list, and the syntactic properties *)
   structure Context :> sig
     type ctx
+
     val mk : Syn.t -> ctx
+      (* alloacte a new context *)
     val remember : ctx * Fact.t -> unit
+      (* add a new fact into the context; this also enqueues the fact if new *)
     val next : ctx -> Fact.t option
-    val dump : ctx -> unit
+      (* dequeue the next fact *)
     val forallValuesOf : ctx -> lvar -> (Value.t -> unit) -> unit
+      (* `forallValuesOf ctx x f` applies f for all v such that v --> x *)
     val merge : ctx -> lvar * lvar -> unit
+      (* For each fact v --> x, `merge ctx (x, y)` adds v --> y into the set,
+       * enqueuing fresh facts *)
     val forallUsesOf   : ctx -> lvar -> (CPS.cexp -> unit) -> unit
+      (* `forallUsesOf ctx x f` applies f with each CPS expression that uses
+       * `x` *)
     val transitivity   : ctx -> Value.t * lvar -> unit
+      (* `transitivity ctx (v, x)` adds v --> y for each y such that x >-> y,
+       * enqueuing fresh facts in the process *)
     val member : ctx -> Fact.t -> bool
+      (* returns true if the fact has been seen *)
     val result : ctx -> result
-    (* val summary : ctx -> unit *)
+      (* summarize the result of the analysis *)
+    val dump : ctx -> unit
+      (* dump the context to stdout (for debugging) *)
   end = struct
     type ctx = {
       todo  : Queue.t,
@@ -621,9 +561,7 @@ structure CFA :> CFA = struct
       syn=syn
     }
 
-    fun next ({todo, ...}: ctx) =
-      (* (Profiler.queueHighWater (Queue.length todo); Queue.next todo) *)
-      Queue.next todo
+    fun next ({todo, ...}: ctx) = Queue.next todo
 
     fun enqueue (todo, fact) = Queue.enqueue (todo, fact)
 
@@ -638,23 +576,12 @@ structure CFA :> CFA = struct
     fun merge ({facts, todo, ...}: ctx) (src, dst) =
       FactSet.merge facts (src, dst) (fn v => enqueue (todo, v --> dst))
 
-    fun forallUsesOf' ctx x f =
-      Profiler.profile Profiler.fuo (forallUsesOf ctx x) f
-
     fun forallValuesOf ({facts, ...}: ctx) = FactSet.forallValuesOf facts
-
-    fun forallValuesOf' ctx x f =
-      Profiler.profile Profiler.fvo (forallValuesOf ctx x) f
 
     fun transitivity ({facts, todo, ...}: ctx) (v, x) =
       FactSet.transitivity facts (v, x) (fn f => enqueue (todo, f))
 
-    fun transitivity' ctx vx =
-      Profiler.profile Profiler.trans (transitivity ctx) vx
-
     fun member ({facts, ...}: ctx) f = FactSet.member facts f
-
-    fun member' ctx f = Profiler.profile Profiler.member (member ctx) f
 
     fun dump {todo, facts, syn=_} =
       (print "Context:\n";
@@ -663,24 +590,18 @@ structure CFA :> CFA = struct
 
     fun result ({facts, ...}: ctx) =
       { lookup=FactSet.lookup facts, flow=FactSet.getFlow facts }
-
-
-    (* fun summary ({facts, ...}: ctx) = *)
-    (*   (print "Escaping: {"; *)
-    (*    Fact.HashSet.app (fn (/-- f) => print (LV.lvarName (#2 f) ^ ", ") *)
-    (*                       | _ => ()) facts; *)
-    (*    print "}\n") *)
   end
 
   fun label _ = raise Impossible "Label generated before closure conversion"
   fun offset _ = raise Impossible "Offset"
   val bogusTy = CPSUtil.BOGt
 
-  fun flowValue (value, dest) =
-    (case value
-       of (CPS.VAR v) => SOME (v >-> dest)
-        | (CPS.LABEL l) => label ()
-        | _ => NONE)
+  (* generate propagation edges during a call *)
+  fun flowValue (value: CPS.value, dest: CPS.lvar): fact option =
+    case value
+      of (CPS.VAR v) => SOME (v >-> dest)
+       | (CPS.LABEL l) => label ()
+       | _ => NONE
 
   fun varOf (CPS.VAR v) = v
     | varOf _           = raise Impossible "expected var"
@@ -688,19 +609,20 @@ structure CFA :> CFA = struct
   fun isFunTy (CPS.FUNt | CPS.CNTt _) = true
     | isFunTy _ = false
 
+  (* generate unknown facts for a variable based on its type *)
   fun fromType (v, CPS.NUMt { tag=false, ... }) = NONE
-        (* Can a tagged number be cast into a function? *)
+        (* QUESTION: Can a tagged number be cast into a function? *)
     | fromType (v, CPS.NUMt { tag=true, ... })  = NONE
     | fromType (v, CPS.FLTt _) = NONE
     | fromType (v, ty) = SOME (Value ty --> v)
 
-  (* Only content reads that can carry functions need an unknown value. *)
+  (* generate unknown facts for reads from an untracked source (e.g., mutable
+   * data structures) *)
   fun fromRead (v, ty as (CPS.FUNt|CPS.CNTt _|CPS.PTRt _)) =
         SOME (Value ty --> v)
     | fromRead _ = NONE
 
-  (* Return the indices of all fields containing v, in field order.
-   * The caller supplies a record in which v occurs. *)
+  (* return the indices of all fields containing v, in field order.  *)
   fun fieldsOf (fields : (CPS.value * CPS.accesspath) list, v) : int list =
     let fun check (CPS.VAR w, CPS.OFFp 0) = LV.same (v, w)
           | check (CPS.VAR _, _) = offset ()
@@ -713,187 +635,203 @@ structure CFA :> CFA = struct
            | indices => indices
     end
 
-  (* Seed function definitions, external parameters, and opaque results from
-   * reads and other sources. These facts do not depend on values reaching an
-   * operand first.
-   *
-   * Refs, arrays, and vectors are all considered escaping. Reads of
-   * function-bearing contents (e.g., gethdlr()) produce unknown values. We
-   * leave the allocated containers untracked to keep the analysis sparse. *)
+  (* walk the entire tree to initialize the context. The analysis is
+   * kick-started by the rules that only depend on syntactic properties:
+   *   1. add the reflexive flows of the function definitions to function names,
+   *   2. since refs, arrays, and vectors, are all considered escaping, mark
+   *      the variables used to construct/update those data structures as
+   *      sinks, and produces unknown flows for reads from those data
+   *      structures,
+   *   3. mark the top-level functions are escaping.
+   *)
   fun initialize (syn, cps) =
-    let
-      val ctx = Context.mk syn
-      fun add fact = Context.remember (ctx, fact)
-      fun add' (SOME fact) = add fact
-        | add' NONE = ()
-      fun walkB (f as (kind, name, args, tys, body)) =
-            (add (Function f --> name); walk body)
-      and walk (RECORD (_, values, dest, cexp)) = walk cexp
-        | walk (SELECT (_, _, _, _, cexp)) = walk cexp
-        | walk (OFFSET _) = offset ()
-        | walk (APP _) = ()
-        | walk (FIX (bindings, cexp)) = (app walkB bindings; walk cexp)
-        | walk (SWITCH (_, _, branches)) = app walk branches
-        | walk (BRANCH (_, _, _, te, fe)) = (walk te; walk fe)
-        | walk (SETTER (CPS.P.SETVAR, [CPS.VAR v], _, cexp)) =
-            (add (--/ v); walk cexp)
-        | walk (SETTER (_, _, _, cexp)) = walk cexp
-        | walk (LOOKER (CPS.P.GETVAR, _, dest, cty, cexp)) =
-            (add' (fromType (dest, cty)); walk cexp)
-        | walk (LOOKER (CPS.P.GETHDLR, _, dest, _, cexp)) =
-            (add (Value CPS.FUNt --> dest); walk cexp)
-        | walk (LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, dest, ty, cexp)) =
-            (add' (fromRead (dest, ty)); walk cexp)
-        | walk (LOOKER (_, _, _, _, cexp)) = walk cexp
-        | walk (ARITH (_, _, dest, ty, cexp)) = walk cexp
-        | walk (PURE ((CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT),
-                      _, dest, ty, cexp)) =
-            (add' (fromRead (dest, ty)); walk cexp)
-        | walk (PURE (_, _, _, _, cexp)) = walk cexp
-        | walk (RCC (_, _, _, _, results, cexp)) =
-            (app (add' o fromType) results; walk cexp)
-    in
-      add (/-- cps); walkB cps; ctx
+    let val ctx = Context.mk syn
+        fun add fact = Context.remember (ctx, fact)
+        fun add' (SOME fact) = add fact
+          | add' NONE = ()
+        fun walkB (f as (kind, name, args, tys, body)) =
+              (add (Function f --> name); walk body)
+        and walk (RECORD (_, values, dest, cexp)) = walk cexp
+          | walk (SELECT (_, _, _, _, cexp)) = walk cexp
+          | walk (OFFSET _) = offset ()
+          | walk (APP _) = ()
+          | walk (FIX (bindings, cexp)) = (app walkB bindings; walk cexp)
+          | walk (SWITCH (_, _, branches)) = app walk branches
+          | walk (BRANCH (_, _, _, te, fe)) = (walk te; walk fe)
+          | walk (SETTER (CPS.P.SETVAR, [CPS.VAR v], _, cexp)) =
+              (add (--/ v); walk cexp)
+          | walk (SETTER (_, _, _, cexp)) = walk cexp
+          | walk (LOOKER (CPS.P.GETVAR, _, dest, cty, cexp)) =
+              (add' (fromType (dest, cty)); walk cexp)
+          | walk (LOOKER (CPS.P.GETHDLR, _, dest, _, cexp)) =
+              (add (Value CPS.FUNt --> dest); walk cexp)
+          | walk (LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, dest, ty, cexp)) =
+              (add' (fromRead (dest, ty)); walk cexp)
+          | walk (LOOKER (_, _, _, _, cexp)) = walk cexp
+          | walk (ARITH (_, _, dest, ty, cexp)) = walk cexp
+          | walk (PURE ((CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT),
+                        _, dest, ty, cexp)) =
+              (add' (fromRead (dest, ty)); walk cexp)
+          | walk (PURE (_, _, _, _, cexp)) = walk cexp
+          | walk (RCC (_, _, _, _, results, cexp)) =
+              (app (add' o fromType) results; walk cexp)
+    in  add (/-- cps); walkB cps; ctx
     end
 
-  fun run ctx =
-    let
-      fun add fact = Context.remember (ctx, fact)
-      fun add' (SOME fact) = add fact
-        | add' NONE = ()
-      val forallValuesOf = Context.forallValuesOf ctx
-      val forallUsesOf = Context.forallUsesOf ctx
-      val transitivity = Context.transitivity ctx
-      val member = Context.member ctx
-      val merge = Context.merge ctx
+  (* the iterative solver *)
+  fun run ctx: unit =
+    let (* curry the context *)
+        fun add fact = Context.remember (ctx, fact)
+        fun add' (SOME fact) = add fact
+          | add' NONE = ()
+        val forallValuesOf = Context.forallValuesOf ctx
+        val forallUsesOf = Context.forallUsesOf ctx
+        val transitivity = Context.transitivity ctx
+        val member = Context.member ctx
+        val merge = Context.merge ctx
 
-      (* A store may mention x as its container rather than its payload. *)
-      fun sink (CPS.VAR v, x) =
-            if LV.same (v, x) then add (--/ x) else ()
-        | sink _ = ()
+        fun sink (CPS.VAR v, x) =
+              if LV.same (v, x) then add (--/ x) else ()
+          | sink _ = ()
 
-      fun propagate (/-- (function as (kind, name, args, tys, body))) =
-            ((ListPair.appEq (add' o fromType) (args, tys))
-             handle e as ListPair.UnequalLengths =>
-              (app print ["args=", String.concatWithMap "," LV.lvarName args,
-                          "tys=", String.concatWithMap "," CPSUtil.ctyToString
-                                  tys, "\n"]; raise e))
-        | propagate (x >-> y) = merge (x, y)
-        | propagate (--/ x) = forallValuesOf x escape
-        (* New values inherit any escape fact already recorded for x. *)
-        | propagate (v --> x) =
-            (if member (--/ x) then escape v else ();
-             transitivity (v, x);
-             propagateValue (v, x))
-      and propagateValue (Function (func as (_, _, formals, _, _)), x) =
-        (* TODO: Comments *)
-            forallUsesOf x
-              (fn APP (_, f, args) =>
-                    if LV.same (x, varOf f)
-                      andalso List.length args = List.length formals then
-                      (* Filter out arity-mismatch *)
-                      ListPair.appEq (add' o flowValue) (args, formals)
-                    else ()
-                | SETTER (CPS.P.SETHDLR, _, _, _) => add (/-- func)
-                | cexp => record (cexp, x))
-        | propagateValue (Value (CPS.FUNt|CPS.CNTt _), x) =
-            forallUsesOf x
-              (fn APP (_, f, args) =>
-                    let fun markEscape (CPS.VAR v) = add (--/ v)
-                          | markEscape _ = ()
-                    in  if LV.same (x, varOf f) then
-                          List.app markEscape args
-                        else ()
-                    end
-                | cexp => record (cexp, x))
-        | propagateValue (Record (i', v), x) =
-            forallUsesOf x
-              (fn SELECT (i, _, dest, _, _) =>
-                    if i = i' then add (v >-> dest) else ()
-                | cexp => record (cexp, x))
-        | propagateValue (RecordAny i', x) =
-            forallUsesOf x
-              (fn SELECT (i, _, dest, ty, _) =>
-                    if i = i' then add' (fromType (dest, ty)) else ()
-                | RECORD (CPS.RK_VECTOR, _, _, _) => ()
-                | RECORD (_, fields, dest, _) =>
-                    app (fn i => add (RecordAny i --> dest))
+        (* process one new fact *)
+        fun propagate (/-- (function as (kind, name, args, tys, body))) =
+              (* If a function is escaping, we flow an unknown value to each
+               * argument. *)
+              ListPair.appEq (add' o fromType) (args, tys)
+          | propagate (x >-> y) = merge (x, y)
+          | propagate (--/ x) = forallValuesOf x escape
+          | propagate (v --> x) = (
+               (* For each new fact, if `x` is marked as a sink, we can
+                * immediately escape the value. *)
+               if member (--/ x) then escape v else ();
+               (* Propagate v to all variables depending on x *)
+               transitivity (v, x);
+               (* Process the value *)
+               propagateValue (v, x)
+            )
+        and propagateValue (Function (func as (_, _, formals, _, _)), x) =
+              (* If a function value flows to x, we find the call sites and
+               * connects the arguments to the formal parameters. Also, if the
+               * function is passed to a SETHDLR, the function escapes. The rest
+               * of it is handled by `record`. *)
+              forallUsesOf x
+                (fn APP (_, f, args) =>
+                      if LV.same (x, varOf f)
+                        andalso List.length args = List.length formals then
+                        (* If there has been a cast, the number of arguments will
+                         * not match. This function can't be used here *)
+                        ListPair.appEq (add' o flowValue) (args, formals)
+                      else ()
+                  | SETTER (CPS.P.SETHDLR, _, _, _) => add (/-- func)
+                  | cexp => record (cexp, x))
+          | propagateValue (Value (CPS.FUNt|CPS.CNTt _), x) =
+              (* If an unknown function flows to x, all of the arguments are
+               * marked as escaping. *)
+              forallUsesOf x
+                (fn APP (_, f, args) =>
+                      if LV.same (x, varOf f) then
+                        List.app (fn CPS.VAR v => add (--/ v) | _ => ()) args
+                      else ()
+                  | cexp => record (cexp, x))
+          | propagateValue (Record (i', v), x) =
+              (* When a Record (i, v) flows to x, we find all select (i, x) and
+               * connect the result to the source. *)
+              forallUsesOf x
+                (fn SELECT (i, _, dest, _, _) =>
+                      if i = i' then add (v >-> dest) else ()
+                  | cexp => record (cexp, x))
+          | propagateValue (RecordAny i', x) =
+              (* When a RecordAny i flows to x, we find all select (i, x) and
+               * put an unknown in the destination. *)
+              forallUsesOf x
+                (fn SELECT (i, _, dest, ty, _) =>
+                      if i = i' then add' (fromType (dest, ty)) else ()
+                  | RECORD (CPS.RK_VECTOR, _, _, _) => ()
+                  | RECORD (_, fields, dest, _) =>
+                      app (fn i => add (RecordAny i --> dest))
+                          (fieldsOf (fields, x))
+                  | _ => ())
+          | propagateValue (Value ty, x) =
+              (* When an unknown value flows to x, we find every place that uses
+               * x and put an unknown in the result. *)
+              forallUsesOf x
+                (fn SELECT (_, value, dest, ty, _) =>
+                      add' (fromType (dest, ty))
+                  | APP (_, f, args) =>
+                      (* Uniform value cannot be used as a function... in a sane
+                       * type system. What could happen here is a (Value PTRt)
+                       * may be produced, e.g. by deref(x) -> x [PTRt], and flow
+                       * to a variable with a function type _without a cast_. So
+                       * we must handle this case as well. *)
+                      if LV.same (x, varOf f) then
+                        List.app (fn (CPS.VAR v) => add (--/ v) | _ => ()) args
+                      else ()
+
+                  | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, _, _, _) => ()
+                  | LOOKER (_, _, dest, ty, _) => add' (fromType (dest, ty))
+
+                  | RECORD (CPS.RK_VECTOR, _, _, _) => ()
+                  | RECORD (_, fields, dest, _) =>
+                      app (fn i => add (RecordAny i --> dest))
                         (fieldsOf (fields, x))
-                | _ => ())
-        | propagateValue (Value ty, x) =
-            forallUsesOf x
-              (fn SELECT (_, value, dest, ty, _) =>
-                    add' (fromType (dest, ty))
-                | APP (_, f, args) =>
-                    (* Uniform value cannot be used as a function... in a sane
-                     * type system. What could happen here is a (Value PTRt) may
-                     * be produced, e.g. by deref(x) -> x [PTRt], and flow to a
-                     * variable with a function type _without a cast_. So we
-                     * must handle this case as well. *)
-                    if LV.same (x, varOf f) then
-                      List.app (fn (CPS.VAR v) => add (--/ v) | _ => ()) args
-                    else ()
-                | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), _, _, _, _) => ()
-                | LOOKER (_, _, dest, ty, _) =>
-                    add' (fromType (dest, ty))
 
-                | RECORD (CPS.RK_VECTOR, _, _, _) => ()
-                | RECORD (_, fields, dest, _) =>
-                    app (fn i => add (RecordAny i --> dest))
-                      (fieldsOf (fields, x))
-                | PURE ((CPS.P.MAKEREF|CPS.P.MKSPECIAL|CPS.P.NEWARRAY0|
-                         CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT), _, _, _, _) =>
-                    ()
-                | PURE (_, _, dest, ty, _) =>
-                    add' (fromType (dest, ty))
+                  | PURE ((CPS.P.MAKEREF|CPS.P.MKSPECIAL|CPS.P.NEWARRAY0|
+                           CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT), _, _, _, _) =>
+                      ()
+                  | PURE (_, _, dest, ty, _) =>
+                      add' (fromType (dest, ty))
 
-                | _ => ())
-      and escape (Function f) = add (/-- f)
-        | escape (Record (_, v)) =
-              if not (member (--/ v)) then
-                (add (--/ v); forallValuesOf v escape)
-              else ()
-        | escape (RecordAny _) = ()
-        | escape (Value _) = ()
-      and record (cexp, x) =
-            (case cexp
-               of RECORD (CPS.RK_VECTOR, fields, _, _) =>
-                    app (fn (v, _) => sink (v, x)) fields
-                | RECORD (_, fields, dest, _) =>
-                    app (fn i => add (Record (i, x) --> dest))
-                        (fieldsOf (fields, x))
-                | PURE (CPS.P.MAKEREF, [v], _, _, _) => sink (v, x)
-                | PURE (CPS.P.MKSPECIAL, [_, v], _, _, _) => sink (v, x)
-                | SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN), [_, v], _, _) =>
-                    sink (v, x)
-                | SETTER ((CPS.P.UPDATE|CPS.P.UNBOXEDUPDATE),
-                          [_, _, v], _, _) =>
-                    sink (v, x)
-                | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), v::_, _, _, _) =>
-                    sink (v, x)
-                | PURE ((CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT|CPS.P.GETSEQDATA),
-                        v::_, _, _, _) => sink (v, x)
-                | PURE (CPS.P.CAST, _, dest, _, _) => add (x >-> dest)
-                | _ => ())
-      fun dump n = (print ("\r" ^ Int.toString n))
-      fun dump _ = ()
-      fun loop n =
-        (case Context.next ctx
-           of NONE => ()
-            | SOME fact => (dump n; propagate fact; loop (n + 1)))
-    in
-      loop 0
+                  | _ => ())
+
+        (* mark a value as escaping *)
+        and escape (Function f) = add (/-- f)
+          | escape (Record (_, v)) =
+                if not (member (--/ v)) then
+                  (add (--/ v); forallValuesOf v escape)
+                else ()
+          | escape (RecordAny _) = ()
+          | escape (Value _) = ()
+
+        (* process a value flow into a data structure; for records, we generate
+         * the record flows and for others we mark the variable as escaping. *)
+        and record (cexp, x) =
+              case cexp
+                of RECORD (CPS.RK_VECTOR, fields, _, _) =>
+                     app (fn (v, _) => sink (v, x)) fields
+                 | RECORD (_, fields, dest, _) =>
+                     app (fn i => add (Record (i, x) --> dest))
+                         (fieldsOf (fields, x))
+                 | PURE (CPS.P.MAKEREF, [v], _, _, _) => sink (v, x)
+                 | PURE (CPS.P.MKSPECIAL, [_, v], _, _, _) => sink (v, x)
+                 | SETTER ((CPS.P.ASSIGN|CPS.P.UNBOXEDASSIGN), [_, v], _, _) =>
+                     sink (v, x)
+                 | SETTER ((CPS.P.UPDATE|CPS.P.UNBOXEDUPDATE),
+                           [_, _, v], _, _) =>
+                     sink (v, x)
+                 | LOOKER ((CPS.P.DEREF|CPS.P.SUBSCRIPT), v::_, _, _, _) =>
+                     sink (v, x)
+                 | PURE ((CPS.P.SUBSCRIPTV|CPS.P.RECSUBSCRIPT|CPS.P.GETSEQDATA),
+                         v::_, _, _, _) => sink (v, x)
+                 | PURE (CPS.P.CAST, _, dest, _, _) => add (x >-> dest)
+                 | _ => ()
+
+        fun dump n = (print ("\r" ^ Int.toString n))
+        fun dump _ = ()
+        fun loop n =
+          (case Context.next ctx
+             of NONE => ()
+              | SOME fact => (dump n; propagate fact; loop (n + 1)))
+    in  loop 0
     end
 
-  fun timeit str thunk =
-    let
-      val start = Time.now ()
-      val result = thunk ()
-      val stop = Time.now ()
-      val diff = Time.- (stop, start)
-      val () = (print (str ^ Time.toString diff); print "\n")
-    in
-      result
+  fun timeit_ str thunk =
+    let val start = Time.now ()
+        val result = thunk ()
+        val stop = Time.now ()
+        val diff = Time.- (stop, start)
+        val () = (print (str ^ Time.toString diff); print "\n")
+    in  result
     end
 
   fun analyze (syn, cps) =

@@ -32,8 +32,9 @@ fun varOf (CPS.VAR var) = var
 fun mapL (f: 'a -> 'b) : 'a vector -> 'b list =
   Vector.foldr (fn (x, lst) => f x :: lst) []
 
+(* The right-hand-side of a constraint -- join-semilattice *)
 datatype 'a cons
-  = Min of 'a cons * 'a cons list (* non-empty list *)
+  = Min of 'a cons * 'a cons list
   | Var of 'a
   | Num of int
 
@@ -263,35 +264,25 @@ fun solveConstraint (
       fun update () =
         let val changed = CPS.FunMap.foldli (fn (f, cons, changed) =>
               let val old = CPS.FunTbl.lookup ftbl f handle e => raise e
-                  (* val () = print ("updating " ^ LV.lvarName (#2f) ^ "\n") *)
-                  (* val () = print ("  " ^ sconsToString cons ^ "\n") *)
                   val new = evaluate asgn cons
-                  (* val () = print ("  " ^ sconsToString cons ^ "\n") *)
-                  (*< DEBUG *)
-                  val () =
+                  val () = LOG (fn out => (
                     if new > old then
                       raise impossible "non monotonicity"
-                    else ()
-                  val () =
+                    else ();
                     if new < 0 then raise impossible "below 0" else ()
-                  (*> DEBUG *)
+                  ))
               in  insertF (f, new); changed orelse new <> old
               end
             ) false fcons
             val changed = LV.Map.foldli (fn (label, cons, changed) =>
               let val old = LV.Tbl.lookup ctbl label
-                  (* val () = print ("updating " ^ LV.lvarName label ^ "\n") *)
-                  (* val () = print ("  " ^ sconsToString cons ^ "\n") *)
                   val new = evaluate asgn cons
-                  (* val () = print ("  " ^ sconsToString cons ^ "\n") *)
-                  (*< DEBUG *)
-                  val () =
+                  val () = LOG (fn out => (
                     if new > old then
                       raise impossible "non monotonicity"
-                    else ()
-                  val () =
+                    else ();
                     if new < 0 then raise impossible "below 0" else ()
-                  (*> DEBUG *)
+                  ))
               in  insertC (label, new); changed orelse new <> old
               end
             ) changed ccons
@@ -367,18 +358,6 @@ fun webConstraint (
   in  fn w => W.Map.lookup (map, w)
         handle NotFound => raise impossible (W.toString w ^ " no constraint")
   end
-
-(* datatype demand = Fin of int | Inf *)
-(* fun toString (Fin i) = Int.toString i *)
-(*   | toString Inf = "inf" *)
-(* fun min (Fin i, Fin j) = Fin (Int.min (i, j)) *)
-(*   | min (x as Fin _, Inf) = x *)
-(*   | min (Inf, x as Fin _) = x *)
-(*   | min (Inf, Inf) = Inf *)
-(* fun max (Fin i, Fin j) = Fin (Int.max (i, j)) *)
-(*   | max (_, Inf) = Inf *)
-(*   | max (Inf, _) = Inf *)
-(*   | max (Inf, Inf) = Inf *)
 
 structure WebSCC = GraphSCCFn(Web.Map.Key)
 
@@ -650,24 +629,35 @@ end = struct
         val {gp=gpassn, fp=fpassn} =
           webDemand (syn, web, minCSgpregs, minCSfpregs, numCSgpregs, numCSfpregs, wGPSoln, wFPSoln)
     in  fn w =>
-        case W.content w
-          of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, ...} => WC.FirstOrder
-           | {defs=(#[_]), pollution=(W.Boxed|W.Clean), kind=W.User, ...} =>
-               WC.Boxed { needscode=false }
-           | {defs=(#[_]), pollution=(W.Boxed|W.Clean), kind=W.Cont, ...} =>
-               WC.Spread {
-                 needscode=false,
-                 slots=List.tabulate (gpassn w, fn _ => GPBogT) @
-                       List.tabulate (fpassn w, fn _ => FPBogT)
-               }
-           | {defs=_, pollution=(W.Boxed|W.Clean), kind=W.Cont, ...} =>
-               WC.Spread {
-                 needscode=true,
-                 slots=List.tabulate (gpassn w, fn _ => GPBogT) @
-                       List.tabulate (fpassn w, fn _ => FPBogT)
-               }
-           | {kind=W.User, ... } => stdfun
-           | {kind=W.Cont, ... } => stdcnt
+        (case W.content w
+           of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, ...} =>
+                (* One definition and one use, with no pollution, which means
+                 * that this web contains a first order function *)
+                WC.FirstOrder
+            | {defs=(#[_]), pollution=(W.Boxed|W.Clean), kind=W.User, ...} =>
+                (* One definition, but it's a user web, so we
+                 * conservatively box it. There is, however, no need for the
+                 * code pointer *)
+                WC.Boxed { needscode=false }
+            | {defs=(#[_]), pollution=(W.Boxed|W.Clean), kind=W.Cont, ...} =>
+                (* One definition, so no need for the code pointer, and the
+                 * spreading arity is decided by the constraint solver above *)
+                WC.Spread {
+                  needscode=false,
+                  slots=List.tabulate (gpassn w, fn _ => GPBogT) @
+                        List.tabulate (fpassn w, fn _ => FPBogT)
+                }
+            | {defs=_, pollution=(W.Boxed|W.Clean), kind=W.Cont, ...} =>
+                (* Multiple definitions, so the code pointer is needed, and the
+                 * spreading arity is decided by the constraint solver above *)
+                WC.Spread {
+                  needscode=true,
+                  slots=List.tabulate (gpassn w, fn _ => GPBogT) @
+                        List.tabulate (fpassn w, fn _ => FPBogT)
+                }
+            (* Otherwise, they have to use the standard convention *)
+            | {kind=W.User, ... } => stdfun
+            | {kind=W.Cont, ... } => stdcnt)
     end
 end
 

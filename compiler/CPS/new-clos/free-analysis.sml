@@ -4,6 +4,33 @@
  * All rights reserved.
  *
  * Analyze the demand of free variable slots.
+ * Each function in a module is given a "stage number." The basic algorithm is
+ * as follows:
+ *   - The top-level function is given the stage number 0.
+ *   - Each user function is given 1 + the stage number of its enclosing
+ *     function/continuation.
+ *   - Each continuation is given 1 + the maximum stage number of its use
+ *     sites.
+ * The intuition for the continuation rules is better built when thinking of
+ * the code not in CPS. In direct style, we can chop the body into _stages_
+ * delineated by function calls. Each stage represents the block of code
+ * between two function calls, and each function call increments the stage
+ * number by 1. The end result of the continuation rule captures exactly that.
+ *
+ * The stage numbers are used as a simplistic view of variable lifetimes. Two
+ * variables sharing the same stage number are assumed to be live at the same
+ * time, and efforts will be made by the decision phase to allocate these
+ * variables in a shared closure. If this module messes the calculation up,
+ * the decision phase will make ineffective sharing decisions. (NOTE, it
+ * wouldn't actually make _unsafe_-for-space decisions because ultimately it
+ * decides if an environment record can be reused by looking whether its
+ * content is a subset of its free variable. A bogus stage number assignment
+ * will make such a record _unlikely_ to appear.)
+ *
+ * The control-flow information is used to prioritize one branch over another.
+ * The stage numbers of variables used an unlikely or non-looping branch are
+ * dropped, making the closures allocated in those branches expensive and
+ * others cheap.
  *)
 
 local
@@ -24,64 +51,67 @@ structure LS   = LV.Set
 in (* local *)
 
 structure FreeAnalysis :> sig
+
   type sn = int
+    (* stage number *)
+
   type ltmap = IS.set LM.map
-    (* For each variable, the stages where it is needed. Branch aggregation
-     * adjusts these lifetimes to favor likely paths while retaining all
-     * required variables. *)
+    (* map each variable to the stages (a set) where it is needed. *)
 
   type fvinfo = {
-    fv : ltmap, (* a map of free variables to their uses *)
-    lv : LV.Set.set option, (* set of free variables on the loop path *)
-    sz : int * int, (* estimated frame-size of the current fun *)
-    fs : CPS.function list, (* direct inner functions defined in the hot path *)
-    fr : bool (* is called frequently *)
+    fv : ltmap,
+      (* a map of free variables to their uses *)
+    lv : LV.Set.set option,
+      (* set of free variables on the loop path *)
+    sz : int * int,
+      (* estimated frame-size of the current fun (gp and fp) *)
+    fs : CPS.function list,
+      (* immediate inner functions defined in the hot path *)
+    fr : bool
+      (* is called more frequently than it is bound *)
   }
 
-  (* Classify function bindings and discard bindings that are not reachable
-   * from their FIX body through sibling free-variable dependencies. This is
-   * a syntactic classification, separate from CFA. It expects the upstream
-   * fix-fix invariant: recursive groups have already been arranged as
-   * mutually recursive groups. The outer function's kind is retained.
-   *)
   val classify : CPS.function -> CPS.function
+    (* Assign each function a correct `funkind` and eliminate functions that are
+     * never used.
+     *
+     * Specifically, known user functions with a continuation parameter becomes
+     * KNOWN_REC. If the function is not recursive (i.e. there is no reference
+     * to itself from its body), it can be refined to KNOWN. Functions without a
+     * continuation parameter becomes KNOWN_TAIL.
+     *)
 
-  (* Return the stage number, the free-variable/lifetime information, and
-   * the ekfuns predicate. The last result marks known definitions found
-   * free across a stage extension in freefix. It is used by layout
-   * selection to decide when to spill a known function's free variables; it
-   * is not simply a test for the KNOWN constructor.
-   *)
-  val analyze : S.t * CF.graph list
-    -> (CPS.function -> sn) * (CPS.function -> fvinfo) * (CPS.function -> bool)
+  type finfo = {
+    fvinfo: fvinfo,
+    sn: sn,
+    ekfun: bool
+      (* This is a legacy metric, standing for (e)scaping-(k)nown (fun)ction.
+       * This is true when the function is known function and it is captured by
+       * an escaping function. Such a function should not be spread too
+       * aggressively. *)
+  }
+
+  val analyze : S.t * CF.graph list -> (CPS.function -> finfo)
+    (* calculate the finfo. *)
 
 end = struct
 
-  (* Known functions keep the incoming stage number; escaping functions and
-   * escaping continuations advance it. Layout selection uses these numbers
-   * to distinguish immediate uses from values needed further along. *)
   type sn = int
   type ltmap = IS.set LM.map
   type fvinfo = {
-    fv : ltmap, (* a map of free variables to their uses *)
-    lv : LV.Set.set option, (* set of free variables on the loop path *)
-    sz : int * int, (* estimated frame-size of the current fun *)
-    fs : CPS.function list, (* direct inner functions defined in the hot path *)
+    fv : ltmap,
+    lv : LV.Set.set option,
+    sz : int * int,
+    fs : CPS.function list,
     fr : bool
   }
+  type finfo = { fvinfo: fvinfo, sn: sn, ekfun: bool }
   type fvtbl = fvinfo CPS.FunTbl.hash_table
   type sntbl = sn CPS.FunTbl.hash_table
 
-  (* Walk the lexical scopes, collecting escape and recursion evidence before
-   * assigning kinds to each FIX group. active contains enclosing functions;
-   * the returned triple contains escaping uses, references to active
-   * functions, and free variables. *)
   fun classify (cps: CPS.function): CPS.function =
     let fun merge ((esc1, rec1, fv1), (esc2, rec2, fv2)) =
           (LS.union (esc1, esc2), LS.union (rec1, rec2), LS.union (fv1, fv2))
-        (* Remove bound names from free, but keep their escape and recursion
-         * evidence until their enclosing FIX has assigned their kinds.
-         *)
         fun unbind (names, (escaping, recursive, free)) =
           (escaping, recursive, LS.subtractList (free, names))
         fun reachable (bindings, live) =
@@ -113,25 +143,16 @@ end = struct
               else
                 CPS.KNOWN_TAIL
         fun function (active, (fk, name, args, tys, body)) =
-          (* Adding only this function, rather than every sibling, makes the
-           * singleton refinement detect references back to an enclosing
-           * definition. Mutual recursion between siblings is supplied by
-           * the FIX-group invariant.
-           *)
           let val (body, info) = walk (LS.add (active, name), body)
           in  ((fk, name, args, tys, body), unbind (args, info))
           end
         and walk (active, CPS.FIX (bindings, body)) =
               let val (body, info as (_, _, free)) = walk (active, body)
-                  (* Visit all siblings before assigning their kinds. *)
                   val bindings = map (fn f => function (active, f)) bindings
-                  (* Retain bindings reachable from the FIX body's free
-                   * variables through sibling dependencies. *)
                   val live = reachable (bindings, free)
                   val bindings = List.filter
                     (fn ((_, name, _, _, _), _) => LS.member (live, name))
                     bindings
-                  (* Only retained bindings contribute classification uses. *)
                   val info as (escaping, recursive, _) =
                     foldl (fn ((_, info), acc) =>
                       merge (info, acc)
@@ -144,15 +165,6 @@ end = struct
                     List.partition (fn (fk, _, _, _, _) =>
                       fk = CPS.KNOWN_REC
                     ) bindings
-                  (* Known user functions with a continuation parameter
-                   * initially receive KNOWN_REC. A singleton with no
-                   * reference to itself from its body, including nested
-                   * bodies, can be refined to KNOWN. For a larger group we
-                   * rely on fix-fix's mutual-recursion invariant rather
-                   * than computing another SCC decomposition. Functions
-                   * without a continuation parameter use KNOWN_TAIL
-                   * instead.
-                   *)
                   val known =
                     case known
                       of [(_, name, args, tys, body)] =>
@@ -166,8 +178,6 @@ end = struct
                    unbind (map #2 bindings, info))
               end
           | walk (active, e as CPS.APP (_, f, args)) =
-              (* A call uses the callee directly, but passes the arguments
-               * beyond this scope, where they may be called or stored. *)
               (e, merge (uses (active, false, [f]), uses (active, true, args)))
           | walk (active, CPS.RECORD (rk, fields, v, e)) =
               let val (e, info) = walk (active, e)
@@ -304,7 +314,9 @@ end = struct
     isFreq: bool,
     fvtbl: fvtbl
   ) =
-    CPS.FunTbl.insert fvtbl (f, {fv=ltmap, lv=wl, sz=(gsz, fsz), fs=fs, fr=isFreq})
+    CPS.FunTbl.insert fvtbl (f, {
+      fv=ltmap, lv=wl, sz=(gsz, fsz), fs=fs, fr=isFreq
+    })
 
   fun mergeWL (NONE, NONE) = NONE
     | mergeWL (NONE, SOME vl) = SOME vl
@@ -386,18 +398,49 @@ end = struct
                | SOME sn' => Int.max (sn, sn')
           ) (sn' + 1) callers
         val offset = maxCallerSN - sn'
-        (* When the function is needed beyond the incoming stage, extend its
-         * captured values' lifetimes by one stage. Mark the known definitions
-         * among those values in ekfuns for closure layout selection. *)
+
         val nfree =
           if findSN (name, sn, free) <= sn then
             free
           else
             (mark free;
              LV.Map.map (IS.map (fn i => i + 1)) free) (* CONSIDER: + offset *)
+        (* The above is a legacy hack -- literally, the code is labelled GROSS
+         * HACK - NEEDS MORE WORK in freeclose.sml -- which is inherited here
+         * since I haven't found a better implemenation.
+         *
+         * The following tests if the function's max use stage is greater than
+         * `sn`, the current SN. Since the function's body is analyzed under
+         * `sn`, this could only happen if the function is captured by an
+         * escaping function (or a continuation); direct uses in the body do not
+         * trigger this. For example,
+         *
+         *   fun f(x) =
+         *     fun g(y) = ... f(y) ...   <-- this use of f will be sn + 1
+         *     ... f(z) ...              <-- this use of f will be sn
+         *
+         * When this happens, we mark `f` as `ekfun`, which means that `f` is
+         * captured in an escaping function, which restricts its spreading. We
+         * also shift all of the use stages of `f`'s free variables by 1. This
+         * encourages the closure decision to allocate a separate record for
+         * `f`'s free variables to reduce `g`s closure obligation. By default,
+         * if `f` is a known function, it spreads all variables used immediately
+         * (`z` in the above example), which increases the closure size for `g`.
+         * When we add 1 to it, `z` (and other free variables of `f`) will be
+         * spilled into a record.
+         *)
+
         val frequently =
           List.all (fn CF.Stage {recursive, ...} => recursive) callerStages
           andalso not isRecursive
+        (* The "frequently called" metric is quite simplistic. It is only true
+         * when the callers are on a recursive path and the function itself is
+         * defined in a recursive path. If we resurrect the loop-nesting
+         * analysis, we could actually compare which one is nested deeper.
+         * Unfortunately, the control-flow graph is not regular enough to make
+         * loop-nesting analysis useful.
+         *)
+
         val () = addEntry (fcps, free, wl, gsz, fsz, fs, frequently, fvtbl)
         val (gsz, fsz) =
           if shouldCountFrameSz fk then
@@ -433,12 +476,13 @@ end = struct
             end
           else
             (0, 0)
-        (* Here the stored frame size is the continuation's own maxLive size
-         * (or zero), replacing the size returned by freevars. In freefix we
-         * store the latter before choosing the size returned to the caller.
-         * The original implementation notes a performance benefit from this
-         * asymmetry, but its justification remains unresolved. We preserve
-         * it here; it should not be read as a proved frame-size invariant. *)
+        (* This is technically a bug, but this leads to better performance, so
+         * I'm going to leave it here pending investigation.
+         *
+         * The bug is that gsz and fsz are rebound before they are stored in the
+         * table. To the best of my recollection, the exact values of gsz and
+         * fsz are never used; the only test is whether they are 0. *)
+
         val () = addEntry (fcps, free, wl, gsz, fsz, fs, false, fvtbl)
     in  (free, wl, gsz, fsz)
     end
@@ -481,8 +525,6 @@ end = struct
         val free = addSetV (useSet, sn, free)
         val wl = if recursive then mergeWL (wl, SOME useSet) else wl
 
-        (* Inner groups supply uses of outer definitions. Siblings share the
-         * same incoming map, rather than inheriting one another's results. *)
         fun group (bindings, (free, nwl, gsz, fsz)) =
           let fun analyze (f as (fk, _, _, _, _)) =
                 if isCont fk then
@@ -498,9 +540,7 @@ end = struct
                 foldl merge (free, nwl, gsz, fsz) (map analyze bindings)
           in  (rmvListV (map #2 bindings, free), nwl, gsz, fsz)
           end
-        (* Process inner FIX groups from right to left so that uses in later
-         * groups are visible when we analyze the definitions they capture.
-         *)
+
         val (free, nwl, gsz, fsz) = foldr group (free, NONE, gsz, fsz) fixes
         val fixes = List.concat fixes
         val free = rmvSetV (defSet, free)
@@ -518,7 +558,6 @@ end = struct
 
   fun analyze (syn: S.t, graphs: CF.graph list) =
     let fun union x = CPS.FunMap.unionWith #1 x
-        (* The continuation maps may not be disjoint. *)
         val (fmap, kmap) =
           foldl (fn (CF.Graph { fmap, kmap, ... }, (fm, km)) =>
             (union (fmap, fm), union (kmap, km))
@@ -541,34 +580,11 @@ end = struct
                   handle NotFound => raise NotFound
         val _ =
           freefix (fvtbl, sntbl, fmap, kmap, mark) 0 LV.Map.empty false top
-        (* Stage-based free variables need not equal syntactic free variables.
-         * This old comparison is not a valid assertion for the current IR.
-        val () = S.appF syn (fn f =>
-          let val { fv, lv, sz, fs, ... } = CPS.FunTbl.lookup fvtbl f
-                                   handle e => (print (LV.lvarName (#2f)); raise e)
-              val nfree = LV.Map.listKeys fv
-              val fvref = S.fv syn f
-              val () =
-                if LV.Set.numItems fvref = LV.Map.numItems fv andalso
-                  (* subset *)
-                  LV.Set.all (fn x => LV.Map.inDomain (fv, x)) fvref then
-                  ()
-                else
-                  (app print [
-                    "*** Inconsistent: ", LV.lvarName (#2 f), "\n",
-                    "  truth=[",
-                    String.concatWithMap "," LV.lvarName (LV.Set.toList fvref),
-                    "]\n",
-                    "  nfree=[",
-                    String.concatWithMap "," LV.lvarName nfree,
-                    "]\n"
-                  ]; raise impossible "!!")
-          in  ()
-          end
-        )
-        <DEBUG *)
-    in  (CPS.FunTbl.lookup sntbl, CPS.FunTbl.lookup fvtbl,
-         fn (_, name, _, _, _) => LS.member (!ekfuns, name))
+    in  fn f => {
+          fvinfo=CPS.FunTbl.lookup fvtbl f,
+          sn=CPS.FunTbl.lookup sntbl f,
+          ekfun=LS.member (!ekfuns, #2 f)
+        }
     end
 
 end (* structure FreeAnalysis *)

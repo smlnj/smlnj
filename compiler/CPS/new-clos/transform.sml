@@ -39,6 +39,7 @@ end = struct
   val varOfEnv = EnvID.unwrap : EnvID.t -> CPS.lvar
 
   datatype path
+  (* TODO: COMMENTS *)
     = Direct
     | Path of pathrep
     | Create of { function: CPS.function option, env: (LV.lvar * pathrep option) option }
@@ -940,11 +941,9 @@ end = struct
    *   else
    *     f(a)
    * If the CFA concludes that only one function can ever flow to f, we
-   * may turn a call to f into a direct call, even in a branch incompatible
-   * with that function's representation. That branch cannot be taken for
-   * this callee, but the backend still requires its call to have a valid
-   * calling convention. We replace the incompatible call with an infinite
-   * loop instead of emitting a direct call with the wrong argument count
+   * transform the call to f to a direct call. And LLVM craps out because it
+   * tries to align the calling convention and fails. So, I try to catch this
+   * case here, and generate a dummy call (infinite loop) to replace the call
    * (see `infiniteLoop`).
    *
    * An example that triggers this behavior is a polymorphic recursive code:
@@ -952,9 +951,9 @@ end = struct
    *   fun go (f : 'a -> int, x : 'a) : int =
    *     (Unsafe.cast go : ('a list -> int) * 'a list -> int) (fn _ => f x, [])
    *
-   * The loop gives us a well-formed terminal expression without inventing a
-   * result or a return continuation. An explicit "unreachable" expression
-   * in the IR would let us state the intention more directly.
+   * FLINT does all kind of weird stuff to deal with it, leading us to do all
+   * kind of weird stuff to counteract it. A better solution is to introduce an
+   * "unreachable" call in the IR.
    *)
   fun incompatibleCall (code, knowncode, args) =
     let val known =
@@ -987,18 +986,8 @@ end = struct
              of D.Boxed e => ([varOfEnv e], [bogusTy])
               | D.Flat slots => ListPair.unzipMap (slotToArg ctx) slots
               | D.FlatAny e => raise impossible "unresolved any")
-        val insideenv = env
-          (* (case env *)
-          (*    of D.Boxed e => D.Boxed e *)
-          (*     | D.Flat slots => *)
-          (*         let *)
-          (*             (1* val slots = *1) *)
-          (*             (1*   ListPair.mapEq (fn (D.Null, v) => D.Var (v, bogusTy) *1) *)
-          (*             (1*                    | (s, _) => s) (slots, envs) *1) *)
-          (*         in  D.Flat slots *)
-          (*         end) *)
         val env =
-          let val ctx =  C.addfun (ctx, #2 f, code, insideenv, SOME f)
+          let val ctx =  C.addfun (ctx, #2 f, code, env, SOME f)
               val accessMap = buildAccessMap ((ctx, dec, web, syn), f, functions)
               val ctx = C.newContext (ctx, accessMap)
               val ctx =
@@ -1037,10 +1026,6 @@ end = struct
               end
             val env = foldl addproto env bindings
             val bindings = map (closefun (env, bindings)) bindings
-            (* val () = app print ["AFTER FIX ", String.concatWithMap "," *)
-            (* (LV.lvarName o #2) bindings, "\n"] *)
-            (* val () = C.dump (#1 env) *)
-            (* val () = print "\n" *)
         in  CPS.FIX (bindings, allocateHdr (close (env, exp)))
         end
     | close (env as (ctx, dec, web, syn), CPS.APP (_, CPS.VAR f, args)) =
@@ -1052,7 +1037,7 @@ end = struct
                       end
                   | Function { code, env, knowncode, ... } =>
                       (code, env, knowncode))
-              handle e => raise e
+              handle e => raise e (* DEBUG *)
         in  if incompatibleCall (code, knowncode, args) then
               infiniteLoop ()
             else

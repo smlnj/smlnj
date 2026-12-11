@@ -4,7 +4,145 @@
  * All rights reserved.
  *
  * Derive a control-flow graph from the flow analysis.
+ *
+ * This module provides two many functionalities:
+ *   1. It groups user functions connected by known calls into clusters.
+ *      In this phase, continuations are considered a part of the enclosing
+ *      user function.
+ *   2. Each cluster is converted into control-flow graphs, whose definitions
+ *      are shown below.
+ * Free analysis uses this graph to estimate capture lifetimes, and calling
+ * convention selection uses it to estimate register pressure across calls.
  *)
+
+signature CONTROL_FLOW = sig
+  type prob = real
+    (* estimated branch probability *)
+  type label = CPS.label
+  type cluster
+    (* user functions connected by known calls; this is opaque here since the
+     * external module shouldn't use this directly. *)
+
+  datatype graph = Graph of {
+    roots: function list,
+      (* cluster entries *)
+    nodes: function list,
+      (* internal functions, which have no external call sites *)
+    fmap: function CPS.FunMap.map,
+      (* user-function nodes indexed by their CPS bindings *)
+    kmap: cont CPS.FunMap.map
+      (* continuations indexed by their CPS bindings *)
+  }
+
+  (* A user function and its stages graph. A function is broken down into
+   * "stages" (see free-analysis.sml), which are a block of code without
+   * branches or function calls. *)
+  and function = Function of {
+    cps: CPS.function,
+      (* the original CPS binding *)
+    isClusterEntry: bool,
+      (* whether this function is a root of its cluster *)
+    sccnum: int,
+      (* component in the known-call graph *)
+    entry: stage,
+      (* entry stage *)
+    stages: stage list,
+      (* depth-first order, excluding the entry stage *)
+    callers: stage list ref
+      (* stages with a known call to this function *)
+  }
+
+  (* A continuation and its entry stage (the rest of the stages are reachable
+   * from the entry) *)
+  and cont = Cont of {
+    cps: CPS.function,
+      (* the original CPS binding *)
+    stage: stage
+      (* stage entered when the continuation is invoked *)
+  }
+
+  (* A straight-line region ending at a call or branch *)
+  and stage = Stage of {
+    succs: successor,
+      (* control transfer ending this stage *)
+    succlbl: CPS.label,
+      (* label of the call or branch ending this stage *)
+    preds: stage list ref,
+      (* stages with an edge to this stage *)
+    function: function option ref,
+      (* enclosing function, filled while connecting the graph *)
+    exp: CPS.cexp,
+      (* expression starting this stage *)
+    recursive: bool,
+      (* whether this stage is on the recursive path *)
+    fixes: CPS.function list list,
+      (* FIX groups encountered in this stage, in source order *)
+    (** separate sets for general-purpose (GP) and floating-point (FP) values *)
+    defGP: LambdaVar.Set.set,
+      (* general-purpose variables defined in this stage *)
+    defFP: LambdaVar.Set.set,
+      (* floating-point variables defined in this stage *)
+    useGP: LambdaVar.Set.set,
+      (* general-purpose variables used in this stage *)
+    useFP: LambdaVar.Set.set,
+      (* floating-point variables used in this stage *)
+    liveInGP: LambdaVar.Set.set,
+      (* general-purpose variables free at stage entry *)
+    liveInFP: LambdaVar.Set.set,
+      (* floating-point variables free at stage entry *)
+    maxLiveGP: int,
+      (* peak number of live general-purpose variables *)
+    maxLiveFP: int
+      (* peak number of live floating-point variables *)
+  }
+
+  and successor
+    = Return
+        (* invoke a continuation that is not locally bound *)
+    | TailCall of callee
+        (* call without a return *)
+    | Call     of callee * cont
+        (* call and resume at a locally bound continuation *)
+    | Raise    of cont (* always the dummy cont *)
+        (* invoke an exception handler *)
+    | Join     of cont
+        (* jump to a locally bound continuation *)
+    | Branch   of (stage * prob) list
+        (* successor stages with estimated branch probabilities *)
+  and callee
+    = Direct of CPS.function
+        (* exactly one callee is known from the flow analysis *)
+    | Known  of CPS.function list
+        (* a complete set of possible callees *)
+    | Escape
+        (* the analysis does not give a complete callee set *)
+
+  val cluster : SyntacticInfo.t * Web.ctx -> cluster list
+    (* group user functions connected by known calls *)
+  val convert : cluster list * SyntacticInfo.t * Web.ctx -> graph list
+    (* build the stage graphs for the clusters *)
+
+  structure SMap : ORD_MAP where type Key.ord_key = stage
+  structure SSet : ORD_SET where type Key.ord_key = stage
+  structure STbl : MONO_HASH_TABLE where type Key.hash_key = stage
+
+  structure GMap : ORD_MAP where type Key.ord_key = graph
+  structure GSet : ORD_SET where type Key.ord_key = graph
+  structure GTbl : MONO_HASH_TABLE where type Key.hash_key = graph
+
+  val toStringC : cluster -> string
+    (* format a cluster *)
+  val toStringG : graph -> string
+    (* format a graph *)
+  val toStringF : function -> string
+    (* format a function and its stages *)
+  val toStringS : stage -> string
+    (* format a stage *)
+  val toStringSucc : successor -> string
+    (* format a control transfer *)
+  val toStringCallee : callee -> string
+    (* format the possible callees *)
+end
 
 local
 
@@ -29,17 +167,15 @@ fun notP (p: prob): prob = 1.0 - p
 
 val LOG = ClosureUtil.DEBUG
 
-(* A cluster groups user functions for the graph analysis. Its entries are
- * the points through which control can enter the cluster; its internals are
- * functions reached within it. Each pair also records the known callees
- * used in constructing the cluster. Continuation flow is represented later
- * as stages, so it is not another list of user-function nodes here.
- *)
+(* The concrete representation of a cluster *)
 datatype cluster = Cluster of {
   entries: (CPS.function * CPS.function list) list,
+    (* a list of entry function and their successors *)
   internals: (CPS.function * CPS.function list) list
+    (* a list of internal function and its successors *)
 }
 
+(* Find the return continuation from a function call *)
 fun findCNT (syn, f, args) =
   let fun findInArgs [] = NONE
         | findInArgs (CPS.VAR k :: args) =
@@ -68,7 +204,7 @@ fun findCNT (syn, f, args) =
                end
           | NONE => NONE
   in  case findInArgs args
-        of NONE => NONE (* findFree f *)
+        of NONE => NONE (* CONSIDER: findFree f *)
          | SOME k => SOME k
   end
 
@@ -103,9 +239,14 @@ end = struct
             of SOME x => x
              | NONE => raise impossible
                  ("cluster: missing user function " ^ LV.lvarName (#2 f))
+        (* Follow local continuations as part of the caller's body
+         * their calls contribute to the same user-function node, whereas
+         * nested user functions are scanned separately.
+         *)
         fun scan ((CPS.CONT | CPS.KNOWN_CONT), _, _, _, _) = ()
           | scan (f as (_, _, _, _, body)) =
           let val fcell = lookup f
+              (* a join may be reached along several paths; scan it once *)
               fun conts (f as (_, _, _, _, body), (visited, rest)) =
                     if CPS.FunSet.member (visited, f) then
                       (visited, rest)
@@ -160,6 +301,9 @@ end = struct
           end
         val () = forallF scan
 
+        (* A boxed or escaped function can be entered through a stored value,
+         * so it remains a root even when there are known callers in the cluster
+         *)
         fun partFunctions ([], top, entries, internals) =
               (top, rev entries, rev internals)
           | partFunctions (f :: rest, top, entries, internals) =
@@ -187,9 +331,9 @@ end = struct
                )
     in  rev (
           CPS.FunTbl.fold
-          extract
-          (extract (CPS.FunTbl.lookup funtbl topF, []))
-          funtbl
+            extract
+            (extract (CPS.FunTbl.lookup funtbl topF, []))
+            funtbl
         )
     end
 
@@ -257,13 +401,12 @@ end = struct
     end)
 end
 
-(* Representation of a graph *)
-(* A user function is divided into stages, connected by calls, joins, and
- * branches. A continuation identifies the stage where control resumes.
- * Free analysis uses the stages to estimate how long captured values live. *)
+(* representation of a graph *)
 datatype graph = Graph of {
   roots: function list,
+    (* cluster entries *)
   nodes: function list,
+    (* internal functions, excluding the roots *)
   fmap: function CPS.FunMap.map,
   kmap: cont CPS.FunMap.map
 }
@@ -271,9 +414,12 @@ and function = Function of {
   cps: CPS.function,
   isClusterEntry: bool,
   sccnum: int,
+    (* component in the known-call graph *)
   entry: stage,
   stages: stage list,
+    (* traversal order, excluding the entry stage *)
   callers: stage list ref
+    (* stages with a known call to this function *)
 }
 and cont = Cont of {
   cps: CPS.function,
@@ -286,10 +432,7 @@ and stage = Stage of {
   function: function option ref,
   exp: CPS.cexp,
   recursive: bool,
-    (* Whether this stage is on a recursive path, used to identify values
-     * needed around a loop and functions called frequently. *)
   fixes: CPS.function list list,
-    (* Nested FIX groups in source order. *)
   defGP: LV.Set.set,
   defFP: LV.Set.set,
   useGP: LV.Set.set,
@@ -317,6 +460,7 @@ datatype obj = Handler | Kont of cont | Func of function
 structure Graph = struct
   fun stamp (Stage { exp, ... }): CPS.label = CPS.labelOf exp
 
+  (* Successor stages within the current function *)
   fun succStages Return = []
     | succStages (TailCall _) = []
     | succStages (Call (_, Cont {stage, ...})) = [(stage, 1.0)]
@@ -692,6 +836,7 @@ end = struct
          liveInFP=liveInFP, fixes=fixes, maxLiveGP=maxLiveGP, maxLiveFP=maxLiveFP}
     end
 
+  (* Process an expression by killing its defs and adding its uses *)
   fun process syn (
     defs: (CPS.lvar * CPS.cty) list,
     uses: CPS.value list,
@@ -711,6 +856,8 @@ end = struct
       | SOME [x] => Direct x
       | SOME xs => Known xs
 
+  (* Visit recursive successors first, then prefer more likely branches
+   * this supplies an order for consumers of the graph *)
   fun traceStageGraph (entry: stage): stage list =
     let fun sort (stages: (stage * prob) list): stage list =
           let fun score (s, p) =
@@ -732,9 +879,10 @@ end = struct
                 in  dfs (succs @ todo, seen, stage :: order)
                 end
         val postorder = dfs ([entry], LV.Set.empty, [])
-    in  List.tl (rev postorder) (* reverse post-order without the entry *)
+    in  List.tl (rev postorder) (* traversal order without the entry *)
     end
 
+  (* Fill the reverse links *)
   fun updateBackRefs (funmap: function CPS.FunMap.map): unit =
     let fun lookup f = CPS.FunMap.lookup (funmap, f)
                        handle e => (
@@ -775,10 +923,9 @@ end = struct
     web: W.ctx,
     isEntry: CPS.function -> bool,
     top: CPS.function
-  ): unit = (* side-effect the info tbl *)
+  ): unit =
     let datatype cexp = datatype CPS.cexp
-        (* val currSCC = scc f *)
-        (* this definition needs work: what does it mean to be recursive in
+        (* This definition needs work: what does it mean to be recursive in
          * imprecise call graph? *)
         fun isRecursive currSCC (Direct g) = currSCC = getSCC g
           | isRecursive currSCC (Known gs) = List.all (fn g => currSCC = getSCC g) gs
@@ -856,17 +1003,14 @@ end = struct
                            let val cont = scanCont scc f
                                fun cvt (f: CPS.function) = (#2 f, CPS.CNTt [])
                            in  addInfo (name, Kont cont);
-                               (* (map CPS.VAR fv, map cvt functions) *)
                                ([], map cvt functions)
                            end
                        | fs =>
-                           let (* val fv = LV.Set.toList (S.groupFV syn group) *)
-                               fun scan'n'add f =
+                           let fun scan'n'add f =
                                  addInfo (#2 f, Func (scanFunc f))
                                fun cvt (f: CPS.function) = (#2 f, CPS.FUNt)
                                (* CONSIDER: setting the fv of functions as uses
                                 * *)
-                           (* in  (map CPS.VAR fv, map cvt functions) *)
                            in  app scan'n'add functions;
                                ([], map cvt functions)
                            end
@@ -965,32 +1109,7 @@ end = struct
         and scanFunc (f as (_, _, args, tys, body)) =
           let val scc = getSCC f
               val (succ, label, re, data) = scan scc body
-              (* val data = process (ListPair.zipEq (args, tys), [], data) *)
               val entry = mkStage (succ, label, re, data, body)
-              (* The old equality check below ignores nested definitions
-               * and is not a valid assertion of syntactic free variables. *)
-              (* val () = *)
-              (*   let val Stage { liveInGP, liveInFP, ... } = entry *)
-              (*       val lives = *)
-              (*         LV.Set.subtractList ( *)
-              (*           LV.Set.union (liveInGP, liveInFP), *)
-              (*           args *)
-              (*         ) *)
-              (*       val fv = S.fv syn f *)
-              (*   in  if LV.Set.equal (lives, fv) then *)
-              (*         () *)
-              (*       else *)
-              (*         (app print [ *)
-              (*           "*** Inconsistent:\n", *)
-              (*           "  lives=[", *)
-              (*           String.concatWithMap "," LV.lvarName (LV.Set.toList lives), *)
-              (*           "]\n", *)
-              (*           "  fv=[", *)
-              (*           String.concatWithMap "," LV.lvarName (LV.Set.toList fv), *)
-              (*           "]\n" *)
-              (*         ]; raise Fail "!!") *)
-              (*   end *)
-              (*<DEBUG *)
               val stages = traceStageGraph entry
           in  Function {
                 cps=f, sccnum=scc, isClusterEntry=isEntry f, entry=entry,
@@ -1071,11 +1190,13 @@ end
 
 in (* local *)
 
-structure ControlFlow = struct
+structure ControlFlow :> CONTROL_FLOW = struct
 
   (* Exported types *)
   type prob = prob
   type label = label
+  type cluster = cluster
+  type obj = obj
   datatype graph = datatype graph
   datatype function = datatype function
   datatype cont = datatype cont
