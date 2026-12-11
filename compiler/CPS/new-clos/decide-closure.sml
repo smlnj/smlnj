@@ -1116,7 +1116,7 @@ end = struct
         val knownV  = LS.fromList (map #2 knownB)
         fun isKnownV v = LS.member (knownV, v)
 
-        val (fixKind, currReturn) =
+        val (fixKind, _) =
           case (escapeB, knownB, contB, recB, jumpB)
             of ([], _, [], _, [])     => (CPS.KNOWN, returnCNT)
              | ([], [], [v], [], [_]) => (CPS.KNOWN_CONT, SOME (#2 v))
@@ -1856,7 +1856,10 @@ end = struct
                 map (fn {f, gpfree, fpfree, ...} =>
                   (f, D.Closure {
                         code=D.Direct f,
-                        env=D.Flat (env :: sortslots gpfree @ sortslots fpfree)
+                        env=D.Flat (
+                          env :: sortslots (SS.subtract (gpfree, env))
+                              @ sortslots fpfree
+                        )
                    })
                  ) knownB
         val contClosures =

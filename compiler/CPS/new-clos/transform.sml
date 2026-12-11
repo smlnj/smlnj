@@ -545,11 +545,12 @@ end = struct
                 (case EnvID.Map.lookup (heap, e)
                    of D.Record ([D.Code _, slot], _) => SOME (true, SOME slot)
                     | D.Record ([D.Code _], _) => SOME (true, NONE)
-                    | D.Record ([slot as D.EnvID _], _) =>
+                    | D.Record ([slot], _) =>
                         (* This case arises due to single-callee optimization,
                          * where the code pointer is eliminated from the
                          * closure records. *)
                         SOME (false, SOME slot)
+                    | D.Record ([], _) => SOME (false, NONE)
                     | _ =>
                         (ClosureUtil.DEBUG (fn out => dump (out, env));
                          raise impossible
@@ -667,12 +668,11 @@ end = struct
                  of SOME f =>
                       (CPS.LABEL (#2 f), CPS.OFFp 0) :: fields
                   | NONE => fields)
-            val () =
-              if List.null fields then
-                raise impossible "Closure: impossible empty other closure"
-              else ()
-            fun hdr cexp =
-              CPS.RECORD (CPS.RK_ESCAPE, fields, name, cexp)
+            val hdr =
+              if null fields then
+                fn cexp => CPS.PURE (CPS.P.CAST, [tagInt 0], name, cty, cexp)
+              else
+                fn cexp => CPS.RECORD (CPS.RK_ESCAPE, fields, name, cexp)
         in  (ctx, hdr)
         end
     | pathToHdr ((ctx, _, _, _): env, Direct, name, cty) = (ctx, Fn.id)
