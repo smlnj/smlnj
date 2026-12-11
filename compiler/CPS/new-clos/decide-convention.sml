@@ -566,13 +566,15 @@ end = struct
 
   fun null (web: W.t) =
     case W.content web
-      of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, ...} => WC.FirstOrder
+      of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, kind=W.User} =>
+           WC.FirstOrder
        | {kind=W.User, ... } => stdfun
        | {kind=W.Cont, ... } => stdcnt
 
   fun sco (web: W.t) =
     case W.content web
-      of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, ...} => WC.FirstOrder
+      of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, kind=W.User} =>
+           WC.FirstOrder
        | {defs=(#[_]), pollution=(W.Boxed|W.Clean), kind=W.User, ...} =>
            WC.Boxed { needscode=false }
        | {defs=(#[_]), pollution=(W.Boxed|W.Clean), kind=W.Cont, ...} =>
@@ -622,9 +624,13 @@ end = struct
           webDemand (syn, web, minCSgpregs, minCSfpregs, numCSgpregs, numCSfpregs, wGPSoln, wFPSoln)
     in  fn w =>
         (case W.content w
-           of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, ...} =>
+           of {defs=(#[_]), uses=(#[_]), pollution=W.Clean, kind=W.User} =>
                 (* One definition and one use, with no pollution, which means
-                 * that this web contains a first order function *)
+                 * that this web contains a first order function. Only User
+                 * functions are allowed to have FirstOrder calling convention
+                 * (note that a KNOWN_CONT (i.e., a join-point) is classified as
+                 * a User web). A non-known cont with no indirect uses is
+                 * unreachable, and therefore, the catch-all case handles it. *)
                 WC.FirstOrder
             | {defs=(#[_]), pollution=(W.Boxed|W.Clean), kind=W.User, ...} =>
                 (* One definition, but it's a user web, so we

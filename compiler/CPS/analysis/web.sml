@@ -354,17 +354,24 @@ end = struct
 
         fun finalize () =
           let fun convertWeb { defs, uses, pollution, kind } : info =
-                if LV.Set.numItems uses = 1 andalso isCleanP pollution then
-                  (* Ensuring known webs are user webs *)
-                  { defs=Vector.fromList (CPS.FunSet.listItems defs),
-                    uses=Vector.fromList (LV.Set.listItems uses),
-                    pollution=pollution,
-                    kind=User }
-                else
-                  { defs=Vector.fromList (CPS.FunSet.listItems defs),
-                    uses=Vector.fromList (LV.Set.listItems uses),
-                    pollution=pollution,
-                    kind=kind }
+                let val defs = Vector.fromList (CPS.FunSet.listItems defs)
+                    val uses = Vector.fromList (LV.Set.listItems uses)
+                    val kind =
+                      case (defs, uses, pollution)
+                        of (#[(CPS.CONT, _, _, _, _)], #[_], Clean) =>
+                             (* This is to handle continuations that are not
+                              * dynamically reachable; i.e., a continuation that
+                              * is not syntactically known (otherwise it would
+                              * be a KNOWN_CONT) but the analysis has not
+                              * discovered any indirect uses. In this case, we
+                              * keep the categorization as a Cont so that
+                              * `decide-convention.sml` falls back to the
+                              * general continuation case *)
+                             kind
+                         | (_, #[_], Clean) => User
+                         | _ => kind
+                in  {defs=defs, uses=uses, pollution=pollution, kind=kind}
+                end
 
               fun collectF (f, cell, (currID, webs, stdfuns, stdcnts)) =
                 (case URef.!! cell
