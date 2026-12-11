@@ -159,12 +159,6 @@ end = struct
   fun kindToCty ((CPS.CONT | CPS.KNOWN_CONT), tys) = CPS.CNTt tys
     | kindToCty _ = CPS.FUNt
 
-  (* val add = LV.Set.add *)
-  (* val subtract = LV.Set.subtract *)
-  (* fun subtracts (set, xs) = foldr LV.Set.subtract' set xs *)
-  (* fun addV (m, CPS.VAR v) = add (m, v) *)
-  (*   | addV (m, _) = m *)
-  (* fun addVs (m, vs) = foldr (fn (v, m) => addV (m, v)) m vs *)
 
   exception SyntacticInfo
   fun calculate (cps: CPS.function) : t =
@@ -231,18 +225,6 @@ end = struct
         (function as (kind, name, args, tys, body)) =
         let val () = ListPair.appEq (newVar function) (args, tys)
             val fv = subtracts (walkE (function, depth + 1) body, args)
-            (*>DEBUG *)
-            (* val cnt = LV.Set.foldl (fn (v, cnt) => *)
-            (*   case LV.Tbl.find varTbl v *)
-            (*     of SOME {ty=CPS.CNTt _, ...} => v :: cnt *)
-            (*      | SOME _ => cnt *)
-            (*      | NONE => raise Fail (LV.lvarName v ^ "?") *)
-            (* ) [] fv *)
-            (* val () = app print [ *)
-            (*   "CNT ", LV.lvarName name, ": ", Int.toString (length cnt), "[", *)
-            (*    String.concatWithMap "," LV.lvarName cnt, "]\n" *)
-            (* ] *)
-            (*<DEBUG *)
         in  CPS.FunTbl.insert funTbl
               (function, { binder=parent, fv=fv, group=Group.wrap label,
                            depth=depth }: fun_info);
@@ -272,7 +254,6 @@ end = struct
                 | CPS.APP (_, f, args) =>
                     (app (useVar e) (f :: args);
                      addVs (LV.Set.empty, f :: args, depth))
-                     (* LV.Set.fromList (f :: args)) *)
                 | CPS.RECORD (_, values, v, cexp) =>
                     let val used = map #1 values
                     in  newVar' (v, CPS.rPtrTy (List.length values));

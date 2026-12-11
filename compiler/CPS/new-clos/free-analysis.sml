@@ -297,8 +297,6 @@ end = struct
     in  LM.mergeWith merge (useful, useless)
     end
 
-  fun mergeUnions (ls: ltmap list, l: ltmap): ltmap = foldl mergeUnion l ls
-
   fun findSN (f: CPS.lvar, default: sn, l: ltmap): sn =
     case LV.Map.find (l, f)
       of SOME uses => IS.maxItem uses

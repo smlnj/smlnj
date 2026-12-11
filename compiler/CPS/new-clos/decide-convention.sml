@@ -23,9 +23,6 @@ structure CGoptions = Control.CG
 fun isFloatTy (CPS.FLTt _) = true
   | isFloatTy _ = false
 
-fun isUntaggedIntTy (CPS.NUMt { tag, ... }) = not tag
-  | isUntaggedIntTy _ = false
-
 fun varOf (CPS.VAR var) = var
   | varOf _ = raise impossible "not a var"
 
@@ -48,8 +45,6 @@ fun consToString var =
 val _ = consToString : ('a -> string) -> 'a cons -> string
 
 fun max2 ((i1, j1), (i2, j2)) = (Int.max (i1, i2), Int.max (j1, j2))
-
-fun min2 ((i1, j1), (i2, j2)) = (Int.min (i1, i2), Int.min (j1, j2))
 
 fun evaluate (asgn: 'a -> int) : 'a cons -> int =
   let fun eval (Num i) = i
@@ -163,11 +158,8 @@ fun bodyConstraint (
 ): constraint =
   let fun build ((kind, name, args, tys, body), entry) =
         let
-            (* val () = print ("BEGINNING\n") *)
-            (* val () = print (CF.toStringF f ^ "\n") *)
             val (cs, gpLive, fpLive) =
               scanCallsite ([entry], CF.SSet.empty, [], 0, 0)
-            (* val () = print "end\n" *)
             (* In case there are some dead arguments *)
             val (gpArgs, fpArgs) = countregs (args, tys, 0, 0)
             val gpLive  = Int.max (gpLive + 4, gpArgs) (* base line 4 minimum *)

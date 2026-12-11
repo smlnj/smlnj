@@ -24,7 +24,6 @@ end = struct
   val bogusTy = CPS.PTRt CPS.VPT
   val bogusFltTy = CPS.FLTt Target.defaultRealSz
   val bogusCNTty = CPS.CNTt []
-  (* val defunTy = CPS.NUMt { sz=Target.defaultIntSz, tag=true } *)
 
   fun isFloatTy (CPS.FLTt _) = true
     | isFloatTy _ = false
@@ -102,7 +101,6 @@ end = struct
   val flt0 = CPS.REAL { rval=RealLit.zero false, ty=Target.defaultRealSz }
 
   fun freshLV lvar = LV.dupLvar lvar
-  fun freshNLV (lvar, n) = lvar :: List.tabulate (n - 1, fn _ => freshLV lvar)
 
   fun sameF (f: CPS.function) (g: CPS.function) = LV.same (#2 f, #2 g)
 
@@ -124,7 +122,6 @@ end = struct
 
     val addfun : t * CPS.lvar * D.code * D.environment * CPS.function option -> t
     val addval : t * CPS.lvar * CPS.cty -> t
-    val addenv : t * D.heap * EnvID.t * D.object -> t
     val addvar : t * CPS.lvar -> t
     val addaccess : t * path LV.Map.map -> t
 
@@ -168,12 +165,6 @@ end = struct
           protocol=LV.Map.insert (protocol, v, Value ty),
           inscope=inscope,
           envs=envs }
-
-    fun addenv (T {access, protocol, inscope, envs}, heap, e, obj) =
-      T { access=access,
-          protocol=protocol,
-          inscope=LV.Set.add (inscope, varOfEnv e),
-          envs=EnvID.Map.insert (envs, e, obj) }
 
     fun addvar (T {access, protocol, inscope, envs}, v) =
       T { access=access, protocol=protocol, inscope=LV.Set.add (inscope, v), envs=envs }
@@ -308,14 +299,9 @@ end = struct
     | slotToTy D.NullGP     =  CPS.NUMt { sz=Target.defaultIntSz, tag=true }
     | slotToTy D.NullFP     =  CPS.FLTt Target.defaultRealSz
 
-  fun singlevec #[f] = SOME f
-    | singlevec _ = NONE
-  (* fun singlevec _ = NONE *)
-
   fun singlelist NONE = NONE
     | singlelist (SOME [x]) = SOME x
     | singlelist _ = NONE
-  (* fun singlevec _ = NONE *)
 
   fun checkWeb (repr, defs) : unit =
     let val (f, fs) =
@@ -523,7 +509,6 @@ end = struct
 
   fun buildAccessMap (env: env, f: CPS.function, muts) : path LV.Map.map =
     let val (ctx, D.T { repr, heap, ... }, _, _) = env
-        (* val roots  = CPS.FunMap.lookup (repr, f) *)
         fun slotToKey (D.Var (v, _)) = v
           | slotToKey (D.Expand (v, i, _)) =
               slotToKey (C.expansionOf (ctx, v, i) handle e => raise e)
@@ -630,11 +615,6 @@ end = struct
        of SOME _ => addEnv (ctx, heap, EnvID.wrap v)
         | NONE => addVar (ctx, v)
 
-  fun indexOf (pred: 'a -> bool) (xs: 'a list) : int =
-    (case List.findi (fn (_, y) => pred y) xs
-       of SOME (i, _) => i
-        | NONE => raise Subscript)
-
   fun lookupTy ((_, _, _, syn): env) (value: CPS.value): CPS.cty =
     case value
       of CPS.VAR v => S.typeof syn v
@@ -645,9 +625,6 @@ end = struct
        | CPS.REAL {ty, ...} => CPS.FLTt ty
        | CPS.STRING _ => raise impossible "lookupTy: unexpected string literal"
        | CPS.VOID => raise impossible "lookupTy: unexpected void value"
-
-  fun addtys (env: env) (values: CPS.value list): (CPS.value * CPS.cty) list =
-    map (fn v => (v, lookupTy env v)) values
 
 
   (* A header is code with a hole for its continuation. Composing headers

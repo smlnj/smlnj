@@ -194,27 +194,6 @@ end = struct
         val stdfunWeb = URef.uRef (Standard User)
         val stdcntWeb = URef.uRef (Standard Cont)
 
-        fun addstdF (f, stdweb) =
-          (case URef.!! stdweb
-             of Partial { defs, uses, pollution, kind } =>
-                  let val defs = CPS.FunSet.add (defs, f)
-                      val web =
-                        { defs=defs, uses=uses, pollution=pollution, kind=kind }
-                  in  URef.update (stdweb, Partial web)
-                  end
-              | _ => raise Fail "impossible")
-
-        fun addstdV (v, stdweb) =
-          (case URef.!! stdweb
-             of Partial { defs, uses, pollution, kind } =>
-                  let val uses = LV.Set.add (uses, v)
-                      val web =
-                        { defs=defs, uses=uses, pollution=pollution, kind=kind }
-                  in  URef.update (stdweb, Partial web)
-                  end
-              | _ => raise Fail "impossible")
-
-
         fun mkSingleF (f, kind) : info' URef.uref =
           let val web = { defs=CPS.FunSet.singleton f, uses=LV.Set.empty,
                           pollution=Clean, kind=kind }
@@ -398,13 +377,6 @@ end = struct
                     | Standard Cont => (currID, webs, stdfuns, f :: stdcnts)
                     | _ => (currID, webs, stdfuns, stdcnts))
 
-              fun collectV (v, cell, (currID, webs)) =
-                (case URef.!! cell
-                   of Partial info =>
-                        raise Fail
-                          "webs without a function and does not escape????"
-                    | _ => (currID, webs))
-
               fun removeCell cell =
                 (case URef.!! cell
                    of Partial _ => raise Fail "partial remaining"
@@ -413,7 +385,6 @@ end = struct
 
               val (len, webs, stdfuns, stdcnts) =
                 CPS.FunTbl.foldi collectF (2, [], [], []) funTbl
-              (* val (len, webs) = LV.Tbl.foldi collectV (len, webs) varTbl *)
 
               val web0 =
                 (URef.update (stdfunWeb, Sealed 0);
@@ -425,7 +396,6 @@ end = struct
                  { pollution=Escaped, kind=Cont,
                    defs=Vector.fromList (rev stdcnts), uses= #[] })
 
-              (* val () = if len <> List.length webs then raise Fail "len?" else () *)
           in  (Vector.fromList ([web0, web1] @ List.rev webs),
                CPS.FunTbl.map removeCell funTbl,
                LV.Tbl.map removeCell varTbl)

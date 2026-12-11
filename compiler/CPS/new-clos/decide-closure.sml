@@ -388,25 +388,6 @@ fun sortlud1 lst =
   end
 val _ = sortlud1 : vnum' list -> vnum' list
 
-(* find the bandwidth of the inner function *)
-fun innerBandwidth (
-  innerConvs: WC.t list,
-  defaultGP, defaultFP
-): (int * int) option =
-  let fun bandwidth (WC.Boxed _) = SOME (defaultGP, defaultFP)
-        | bandwidth WC.FirstOrder = NONE
-        | bandwidth (WC.Spread { slots, ... }) =
-            let val (gps, fps) = List.partition isMLTy slots
-            in  SOME (length gps, length fps)
-            end
-      fun collect (conv, NONE) = bandwidth conv
-        | collect (conv, prev as SOME (gp, fp)) =
-            case bandwidth conv
-              of SOME (gp', fp') => SOME (Int.min (gp, gp'), Int.min (fp, fp'))
-               | NONE => prev
-  in  foldl collect NONE innerConvs
-  end
-
 (* sort two slots lexicographically. This mimics how the old closure conversion
  * would order the slots. *)
 fun lexiLT (s1: D.slot, s2: D.slot): bool =
@@ -444,10 +425,8 @@ fun sortlud2 (l, vl) =
   let fun numeric (s, uses) =
         let val (m, i) = futlut uses
         in  if SS.member (vl, s) then
-              (* i * 1000 + m * 10 *)
               i * 1000 + m * 10
             else
-              (* i * 1000 + m * 10 + 1 *)
               i * 1000 + m * 10 + 1
         end
       fun worse ((_, num1, s1), (_, num2, s2)) =
@@ -459,61 +438,6 @@ fun sortlud2 (l, vl) =
   in  map #1 (ListMergeSort.sort worse l)
   end
 val _ = sortlud2 : vnum' list * SS.set -> vnum' list
-
-fun sortlud3 (l, vl, sn) =
-  let
-      (* val window = 3 *)
-      (* val far    = window + 1 *)
-      (* val short  = window - 1 *)
-      fun numeric (s, uses) =
-        let val (m, i) = futlut uses
-        in  if SS.member (vl, s) then
-              m * 1000 + i * 10
-            else
-              m * 1000 + i * 10 + 1
-        end
-      fun profile (vnum as (v, uses)) =
-        let val remain = lutOf uses - sn + 1(* life remaining -- how soon to die *)
-            (* val nextuse = *)
-            (*   case IS.find (fn s => s >= sn) uses *)
-            (*     of NONE => raise impossible "not live in current SN" *)
-            (*      | SOME s => s *)
-            (* val gap = nextuse - sn *)
-            (* val freq = IS.foldl (fn (s, count) => *)
-            (*   if sn <= s andalso s <= sn + window then *)
-            (*     count + 1 *)
-            (*   else *)
-            (*     count *)
-            (* ) 0 uses *)
-            (* val inreg = SS.member (vl, v) *)
-            val density = real (IS.numItems uses) / real remain
-            val density = if density <= 0.7 then 0.0 else (
-              LOG (fn out => (
-                say (out, "#uses: "); say (out, (iStr (IS.numItems uses)));
-                say (out, " #remain: ");
-                say (out, (iStr remain)); say (out, "\n");
-                say (out, "density: "); saySl (out, vnum);
-                say (out, (Real.fmt (StringCvt.FIX (SOME 3)) density));
-                say (out, "\n")));
-              density
-            )
-        in  (vnum, density, numeric (v, uses), v)
-        end
-      (* fun worseb ((true, true) | (false, false)) = NONE *)
-      (*   | worseb (true, false) = SOME true *)
-      (*   | worseb (false, true) = SOME false *)
-      fun worse ((_, density1: real, num1: int, v1), (_, density2, num2, v2)) =
-        if Real.== (density1, density2) then
-          if num1 = num2 then
-            lexiLT (v1, v2)
-          else
-            num1 > num2
-        else
-          density1 < density2
-      val l = map profile l
-  in  map #1 (ListMergeSort.sort worse l)
-  end
-val _ = sortlud3 : vnum' list * SS.set * snum -> vnum' list
 
 (* Give the set of slots a canonical order, roughly in the order of how the old
  * code generates names *)
@@ -642,13 +566,6 @@ fun fetchSafeRecords (heap, lives, fetchUpTo, slots: D.slot list)
                     scanReachable (todos, seen, result)
               end
   in  scanReachable (map (fn e => (0, e)) envs, ES.empty, [])
-  end
-
-(* sort a list of records based on their names; in keeping with old impl *)
-fun sortClist (clist: (D.EnvID.t * 'a) list): (D.EnvID.t * 'a) list =
-  let fun gt ((env1, _), (env2, _)) =
-        LV.> (D.EnvID.unwrap env1, D.EnvID.unwrap env2)
-  in  ListMergeSort.sort gt clist
   end
 
 fun fetchClosures (
@@ -962,7 +879,6 @@ fun partLayer (content: ltmap', closures: (D.EnvID.t * SS.set) list)
                      | SOME env =>
                          (SM.insert (topFV, D.EnvID env, fvlt), groups)
               end
-      (* fun toOld (v, set) = (v, futOf set, lutOf set) *)
       val (topFV, groups) =
         case sortlud0 (listS content)
           of [] => (SM.empty, [])
@@ -978,10 +894,6 @@ fun partLayer (content: ltmap', closures: (D.EnvID.t * SS.set) list)
                  (out, fn (_, slots) => saySlSet (out, slots), groups)))
   in  (topFV, groups)
   end
-
-fun buildLayer0 (topFV: ltmap', groups: (D.EnvID.t * SS.set) list)
-  : D.slot list * (D.EnvID.t * SS.set) list =
-  (SM.listKeys topFV, groups)
 
 fun buildLayer (topFV: ltmap', groups: (D.EnvID.t * SS.set) list)
   : D.slot list * (D.EnvID.t * SS.set) list =
@@ -1184,11 +1096,6 @@ end = struct
           saylist (out, (fn x => say (out, D.closureToS x)), closures);
           say (out, "\n")))
 
-        (* fun arityW (w: Web.t): int = *)
-        (*   case spread (Web.id w) *)
-        (*     of Arity.One => 1 *)
-        (*      | Arity.Fixed n => n *)
-        (*      | Arity.Any _ => raise impossible "ArityV: Any" *)
 
         fun webconvV (v: LV.lvar): WC.t =
           case Web.webOfVar (web, v)
@@ -1727,8 +1634,6 @@ end = struct
                     else
                       let
                           val fpfree = sortlud2 (listS fpcallee, fpsrc)
-                          (* val fpfree = *)
-                          (*   sortlud3 (listS fpcallee, fpsrc, valOf contSN) *)
                           val (candidates, rejected) = partvnum (fpfree, nAvail)
                           val (fpbase, selected, _) =
                             modifybase (fpbase, candidates, D.NullFP, 0)
@@ -1828,8 +1733,6 @@ end = struct
                     else
                       let
                           val gpfree = sortlud2 (listS gpcallee, gpsrc)
-                          (* val gpfree = *)
-                          (*   sortlud3 (listS gpcallee, gpsrc, valOf contSN) *)
                           val (candidates, rejected) =
                             partvnum (gpfree, nAvail - 1)
                           val (gpbase, remain, _) =

@@ -185,6 +185,7 @@ fun findCNT (syn, f, args) =
         | findInArgs (_ :: _) = NONE
       fun isCNTt (CPS.CNTt _) = true
         | isCNTt _ = false
+      (* Currently unused *)
       fun findFree f =
         case S.knownFun syn f
           of SOME f =>
@@ -204,7 +205,7 @@ fun findCNT (syn, f, args) =
                end
           | NONE => NONE
   in  case findInArgs args
-        of NONE => NONE (* CONSIDER: findFree f *)
+        of NONE => NONE (* CONSIDER: findFree f*)
          | SOME k => SOME k
   end
 
@@ -293,7 +294,6 @@ end = struct
                             ) =
                               calls (e, rest)
                           | scanK (_, rest) = rest
-                    (* in  foldr scanK (calls (e, rest)) gs *)
                     in  calls (e, (visited, rest))
                     end
               val (_, callees) = calls (body, (CPS.FunSet.empty, []))
@@ -395,7 +395,6 @@ end = struct
                     ^ " is not reachable from roots\n");
                   TextIO.output (out, toString' cl);
                   TextIO.output (out, "\n"))
-                  (* raise Fail "check: callee is missing from cluster") *)
                else ()
              ) all
     end)
@@ -764,7 +763,6 @@ end = struct
     in  assign (0, components);
         (fn f => case CPS.FunTbl.find tbl f of SOME i => i | NONE => ~1)
         (* GROSS HACK: the dummy cont is not in the scc table *)
-         (* raise Fail (LV.lvarName (#2 f) ^ " not in scc tbl")) *)
     end
 
   val emptyset = LV.Set.empty
@@ -874,8 +872,6 @@ end = struct
               else
                 let val seen = LV.Set.add (seen, Graph.stamp stage)
                     val succs = sort (Graph.succs stage)
-                    (* val () = updatePred (stage, succs) *)
-                    (* val postorder = *)
                 in  dfs (succs @ todo, seen, stage :: order)
                 end
         val postorder = dfs ([entry], LV.Set.empty, [])
@@ -1101,7 +1097,6 @@ end = struct
               end
         and scanCont scc (f as (_, _, args, tys, body)) =
           let val (succ, label, re, data) = scan scc body
-              (* val data = process (ListPair.zipEq (args, tys), [], data) *)
               (* free-analysis depends on this *)
               val stage = mkStage (succ, label, re, data, body)
           in  Cont { cps=f, stage=stage }
