@@ -1097,7 +1097,7 @@ end = struct
               end
         and scanCont scc (f as (_, _, args, tys, body)) =
           let val (succ, label, re, data) = scan scc body
-              (* free-analysis depends on this *)
+              val data = defvars (ListPair.zipEq (args, tys), data)
               val stage = mkStage (succ, label, re, data, body)
           in  Cont { cps=f, stage=stage }
           end

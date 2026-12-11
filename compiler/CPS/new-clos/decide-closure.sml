@@ -527,12 +527,7 @@ fun allReachableCores (heap, slots) : SS.set =
 fun fetchSafeRecords (heap, lives, fetchUpTo, slots: D.slot list)
   : (D.EnvID.t * D.object) list =
   let val (envs, _) = partitionMap isEnv slots
-      (* FIXME: do it without sort *)
-      fun sort (result: (int * (D.EnvID.t * D.object)) list) =
-        let fun gt ((i1, _), (i2, _)) = i1 > i2
-        in  map #2 (ListMergeSort.sort gt result)
-        end
-      fun scanReachable ([], seen, result) = sort result
+      fun scanReachable ([], seen, result) = rev result
         | scanReachable ((depth, e) :: todos, seen, result) =
             if ES.member (seen, e) then
               scanReachable (todos, seen, result)
@@ -554,11 +549,11 @@ fun fetchSafeRecords (heap, lives, fetchUpTo, slots: D.slot list)
                     say (out, " slots: "); saySls' (out, slots)))
                   val result =
                     if isSafeForSpace slots
-                      then ((depth, (e, record)) :: result)
+                      then ((e, record) :: result)
                       else result
               in  if depth < fetchUpTo then
                     scanReachable (
-                      map (fn e => (depth + 1, e)) envs @ todos,
+                      todos @ map (fn e => (depth + 1, e)) envs,
                       seen,
                       result
                     )
@@ -731,6 +726,8 @@ fun mkbase (regs: D.slot list, live: SS.set, null: D.slot, size: int) =
             else
               (null :: regs, src)
       fun ensureSz (n, []) = List.tabulate (n, fn _ => null)
+            (* if `n` is negative, the register accounting has to have gone
+             * horribly wrong in decide-convention *)
         | ensureSz (0, n) = []
         | ensureSz (n, x :: xs) = x :: ensureSz (n - 1, xs)
   in  foldr go ([], SS.empty) (ensureSz (size, regs))
