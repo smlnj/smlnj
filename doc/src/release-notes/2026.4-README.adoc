@@ -1,5 +1,5 @@
-:version: 2026.4
-:date: @DATE@
+:version: 2026.4-rc1
+:date: December 11, 2026
 :dist-url: https://smlnj.org/dist/working/{version}/
 :history: {dist-url}HISTORY.html
 :issue-base: https://github.com/smlnj/smlnj/issues
@@ -34,38 +34,30 @@ FILES::
 
 == Summary
 
-// **** summary description of release
+The main focus of this release is the inclusion of a new CFA-driven closure
+converter.  The new converter often produces code that is faster than that
+of the previous converter (and is never significantly slower).  See the
+following paper for more details.
+
+> https://doi/10.1145/3808262[*Flow-Analysis-Based Closure Optimization*]
+> by John Reppy and Byron Zhong
+> Proceedings of PLDI 2026, June 2026
 
 == Details
 
-// **** details: include those sections that are relevant
-
 === Compiler
+
+* Added the new closure converter; it is possible to use the old converter
+  setting `Control.CL.enable` to `false`.
 
 * changed the representation of the CPS IR to include labels at call sites
   (`APP`) and `SETTER` expressions; see {pull-base}/485[Pull request #485
   (Add a label for `APP` and `SETTER` in CPS)] for details.
 
-
-=== CM
-
-=== MLRISC
-
-=== Runtime System
-
-=== Basis Library
-
-=== SML/NJ Library
-
-=== Successor ML
-
-=== ML-LPT
-
-=== Concurrent ML
-
-=== Documentation
-
-=== Installation
+* Add `UNDEF` expression and `UNREACHABLE` statement to the **CFG** IR.
+  The plan is that the first wil be used to pad out argument lists and
+  the second to notify **LLVM** that certain code paths are unreachable,
+  but they are not yet used in the compiler.
 
 == Bugs
 
@@ -81,9 +73,6 @@ Here is a list of the issues and pull requests that are closed with this release
 | {pull-base}/483[Don't count nursery allocation again on every read of the GC counters]
 | [.bugid]#486#
 | {pull-base}/486[Fix the literal-bytecode slot allocator (a LOAD could return the wrong literal) - #486
-]
-// | [.bugid]#@ID@#
-// | {issue-base}/@ID@[@DESCRIPTION@]
 |=======
 
 We also fixed the following bugs that did not have issues
