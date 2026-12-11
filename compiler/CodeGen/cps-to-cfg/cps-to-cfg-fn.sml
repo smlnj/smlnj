@@ -199,7 +199,7 @@ C.NUMt{sz=sz}
                 (* Support placeholder value after closure conversion
                  * TODO: implement general support for real number literals *)
                 then C.PURE {
-                       oper=TP.INT_TO_FLOAT {from=Target.defaultIntSz, to=64},
+                       oper=TP.INT_TO_FLOAT {from=Target.defaultIntSz, to=ty},
                        args=[C.NUM {iv=Int.toLarge 0, sz=Target.defaultIntSz}]
                      }
                 else error ["gen.genV: unexpected ", PPCps.value2str v]

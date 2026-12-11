@@ -720,7 +720,7 @@ structure CFA :> CFA = struct
                       if LV.same (x, varOf f)
                         andalso List.length args = List.length formals then
                         (* If there has been a cast, the number of arguments will
-                         * not match. This function can't be used here *)
+                         * not match. This function can't be used here anyway *)
                         ListPair.appEq (add' o flowValue) (args, formals)
                       else ()
                   | SETTER (CPS.P.SETHDLR, _, _, _) => add (/-- func)
@@ -751,6 +751,11 @@ structure CFA :> CFA = struct
                   | RECORD (_, fields, dest, _) =>
                       app (fn i => add (RecordAny i --> dest))
                           (fieldsOf (fields, x))
+                  | PURE (CPS.P.CAST, _, dest, _, _) => add (x >-> dest)
+
+                  (* RecordAny doesn't have to go through `record` because
+                   * ordinary records are handled, and escaping RecordAny does
+                   * nothing. *)
                   | _ => ())
           | propagateValue (Value ty, x) =
               (* When an unknown value flows to x, we find every place that uses

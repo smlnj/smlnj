@@ -1043,7 +1043,7 @@ end = struct
                   val (liveInGP, liveInFP, re, branches) =
                     foldr (fn (e, (liveInGP, liveInFP, re, branches)) =>
                       let val (succ, label, re', data) = scan scc e
-                          val stage = mkStage (succ, label, re, data, e)
+                          val stage = mkStage (succ, label, re', data, e)
                       in  (LV.Set.union (liveInGP, #liveInGP data),
                            LV.Set.union (liveInFP, #liveInFP data),
                            re' orelse re,
