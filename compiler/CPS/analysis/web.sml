@@ -360,9 +360,9 @@ end = struct
                       case (defs, uses, pollution)
                         of (#[(CPS.CONT, _, _, _, _)], #[_], Clean) =>
                              (* This is to handle continuations that are not
-                              * dynamically reachable; i.e., a continuation that
-                              * is not syntactically known (otherwise it would
-                              * be a KNOWN_CONT) but the analysis has not
+                              * dynamically unreachable; i.e., a continuation
+                              * that is not syntactically known (otherwise it
+                              * would be a KNOWN_CONT) but the analysis has not
                               * discovered any indirect uses. In this case, we
                               * keep the categorization as a Cont so that
                               * `decide-convention.sml` falls back to the
