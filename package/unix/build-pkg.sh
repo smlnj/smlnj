@@ -1,5 +1,8 @@
 #!/bin/sh
 #
+# COPYRIGHT (c) 2026 The Fellowship of SML/NJ (https://smlnj.org)
+# All rights reserved.
+#
 # Script to build a single tarball for Unix/Linux systems
 #
 # usage:
