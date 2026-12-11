@@ -178,7 +178,7 @@ C.NUMt{sz=sz}
 	    | typeOfVal (LABEL lab) = typeOf lab
 	    | typeOfVal (NUM{ty, ...}) = CPS.NUMt ty
 	    | typeOfVal (ENUM _) = CPS.ENUMt
-	    | typeOfVal (REAL{ty, ...}) = CPS.FLTt ty
+            | typeOfVal (REAL{ty, ...}) = CPS.FLTt ty
 	    | typeOfVal v = error ["gen.typeOfVal: unexpected ", PPCps.value2str v]
 	  val exps = LTbl.mkTable (CPSInfo.numVars info, Fail "exps")
 (*
@@ -195,7 +195,7 @@ C.NUMt{sz=sz}
 	    | genV (NUM{ty={tag=true, ...}, ival}) = mlInt' ival
 	    | genV (NUM{ty={sz, ...}, ival}) = szNum sz ival
 	    | genV (ENUM i) = mlInt'(IntInf.fromInt i)
-	    | genV (v as REAL{ty, rval}) = if RealLit.isZero rval
+            | genV (v as REAL{ty, rval}) = if RealLit.isZero rval
                 (* Support placeholder value after closure conversion
                  * TODO: implement general support for real number literals *)
                 then C.PURE {

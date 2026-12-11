@@ -57,4 +57,3 @@ structure CLControl : CLCONTROL = struct
   val warnPath =
       new (b, "warn-path", "emit warning for long access paths", false)
 end
-

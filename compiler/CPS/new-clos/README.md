@@ -31,4 +31,3 @@ The implementation follows the same structure.
   - `Control.CL.enable := false`: use old converter.
   - These options can also be controlled from the command line,
     e.g., `sml -Ccl.enable=true`.
-
