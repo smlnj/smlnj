@@ -39,8 +39,8 @@ converter.  The new converter often produces code that is faster than that
 of the previous converter (and is never significantly slower).  See the
 following paper for more details.
 
-> https://doi/10.1145/3808262[*Flow-Analysis-Based Closure Optimization*]
-> by John Reppy and Byron Zhong
+> https://doi.org/10.1145/3808262[*Flow-Analysis-Based Closure Optimization*]
+> by John Reppy, Olin Shivers, and Byron Zhong
 > Proceedings of PLDI 2026, June 2026
 
 == Details
