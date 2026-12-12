@@ -1,6 +1,6 @@
 -- cps.asdl
 --
--- COPYRIGHT (c) 2025 The Fellowship of SML/NJ (https://smlnj.org)
+-- COPYRIGHT (c) 2026 The Fellowship of SML/NJ (https://smlnj.org)
 -- All rights reserved.
 --
 -- ASDL description of the CFG IR.
@@ -205,6 +205,7 @@ module CFG (
       | LOOKER (CFG_Prim.looker oper, exp* args)
       | PURE (CFG_Prim.pure oper, exp* args)
       | SELECT (int idx, exp arg)
+      | UNDEF (ty)
 
     param = (LambdaVar.lvar name, ty ty)
 
@@ -256,6 +257,8 @@ module CFG (
           param* results,               -- result variables (with types)
           param* live,                  -- live variables across call (with types)
           stm k)                        -- the continuation
+      -- an "unreachable" statement
+      | UNREACHABLE
 
     frag_kind = STD_FUN | STD_CONT | KNOWN_FUN | INTERNAL
 

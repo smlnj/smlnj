@@ -237,6 +237,9 @@ FLINT/trans/transtypes.sml
 FLINT/trans/literal-to-num.sml    (* uses CoreIntInf functionality *)
 
 (* The CPS stages *)
+CPS/analysis/cfa.sml
+CPS/analysis/syntactic.sml
+CPS/analysis/web.sml
 CPS/clos/globalfix.sml
 CPS/clos/closure.sml
 CPS/clos/freeclose.sml
@@ -277,6 +280,17 @@ CPS/main/literal-bytecode.sml
 CPS/main/literals-v3.sml
 CPS/main/normalize-cluster.sml
 CPS/main/spill-fn.sml
+CPS/new-clos/clcontrol.sml
+CPS/new-clos/closure-util.sml
+CPS/new-clos/closure.sml
+CPS/new-clos/control-flow.sml
+CPS/new-clos/convention.sml
+CPS/new-clos/decide-closure.sml
+CPS/new-clos/decide-convention.sml
+CPS/new-clos/decision-opt.sml
+CPS/new-clos/decision.sml
+CPS/new-clos/free-analysis.sml
+CPS/new-clos/transform.sml
 
 CodeGen/cfg/cfg.sml
 CodeGen/cfg/normalize-cfg.sml

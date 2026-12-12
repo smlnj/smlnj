@@ -178,6 +178,7 @@ C.NUMt{sz=sz}
 	    | typeOfVal (LABEL lab) = typeOf lab
 	    | typeOfVal (NUM{ty, ...}) = CPS.NUMt ty
 	    | typeOfVal (ENUM _) = CPS.ENUMt
+            | typeOfVal (REAL{ty, ...}) = CPS.FLTt ty
 	    | typeOfVal v = error ["gen.typeOfVal: unexpected ", PPCps.value2str v]
 	  val exps = LTbl.mkTable (CPSInfo.numVars info, Fail "exps")
 (*
@@ -194,6 +195,14 @@ C.NUMt{sz=sz}
 	    | genV (NUM{ty={tag=true, ...}, ival}) = mlInt' ival
 	    | genV (NUM{ty={sz, ...}, ival}) = szNum sz ival
 	    | genV (ENUM i) = mlInt'(IntInf.fromInt i)
+            | genV (v as REAL{ty, rval}) = if RealLit.isZero rval
+                (* Support placeholder value after closure conversion
+                 * TODO: implement general support for real number literals *)
+                then C.PURE {
+                       oper=TP.INT_TO_FLOAT {from=Target.defaultIntSz, to=ty},
+                       args=[C.NUM {iv=Int.toLarge 0, sz=Target.defaultIntSz}]
+                     }
+                else error ["gen.genV: unexpected ", PPCps.value2str v]
 	    | genV v = error ["gen.genV: unexepected ", PPCps.value2str v]
 	  val genPureTagged = TaggedArith.pure genV
 	  val genTagged = TaggedArith.trapping genV
@@ -233,14 +242,14 @@ C.NUMt{sz=sz}
 		  | SELECT(i, v, x, ty, k) =>
 		      genCont (select(i, genV v), x, ty, k)
 		  | OFFSET(i, v, x, k) => raise Fail "unexpected OFFSET"
-		  | APP(f as LABEL lab, vs) => let
+                  | APP(_, f as LABEL lab, vs) => let
 		      val args = List.map genV vs
 		      in
 			if isEntry lab
 			  then C.APPLY(label lab, args, List.map (cvtTy o typeOfVal) vs)
 			  else C.GOTO(lab, args)
 		      end
-		  | APP(f, vs) => let
+                  | APP(_, f, vs) => let
 		      val args = List.map genV vs
 		      val argTys = List.map (cvtTy o typeOfVal) vs
 		      in
@@ -254,9 +263,9 @@ C.NUMt{sz=sz}
 		      C.SWITCH(untagSigned v, List.map genE cases)
 		  | BRANCH(test, vs, _, k1, k2) =>
 		      genBranch (test, vs, genE k1, genE k2)
-		  | SETTER(P.RAWUPDATE cty, [v, i, w], k) =>
+                  | SETTER(P.RAWUPDATE cty, [v, i, w], _, k) =>
                       genRawUpdate (cty, v, i, w, genE k)
-		  | SETTER(oper, vs, k) =>
+                  | SETTER(oper, vs, _, k) =>
 		      genSetter (oper, vs, genE k)
 		  | LOOKER(oper as P.GETHDLR, vs, x, CPS.FUNt, k) =>
 		    (* Fix the incorrect type that the CPS closure phase gives to
@@ -812,7 +821,7 @@ C.NUMt{sz=sz}
    * KNOWN_CHECK function, when we can omit the GC test of the standard
    * function/continuation.
    *)
-    fun reallyNeedsGC (info, APP(LABEL f, _)) = (case CPSInfo.funKindOf info f
+    fun reallyNeedsGC (info, APP(_, LABEL f, _)) = (case CPSInfo.funKindOf info f
 	   of CPS.KNOWN_CHECK => false
 	    | _ => true
 	  (* end case *))

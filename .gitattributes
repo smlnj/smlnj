@@ -1,3 +1,11 @@
 # https://docs.github.com/en/repositories/working-with-files/managing-files/customizing-how-changed-files-appear-on-github
 *.grm.sml linguist-generated
 *.lex.sml linguist-generated
+
+# Disallow tabs
+*           whitespace=trailing-space,tab-in-indent
+
+# Makefiles require tabs
+Makefile    whitespace=trailing-space
+makefile    whitespace=trailing-space
+*.mk        whitespace=trailing-space

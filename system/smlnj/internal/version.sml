@@ -9,11 +9,11 @@
 structure SMLNJVersion : sig
 
     val version : {
-            system : string,      	(* the system title *)
-	    version_id : int list,	(* the version number *)
-	    suffix : string,		(* optional suffix; e.g., "rc1" *)
-	    releaseDate : string	(* release date of version *)
-	  }
+            system : string,            (* the system title *)
+            version_id : int list,      (* the version number *)
+            suffix : string,            (* optional suffix; e.g., "rc1" *)
+            releaseDate : string        (* release date of version *)
+          }
 
     (* should match the contents of config/version; formed from the version_id and
      * optional suffix.
@@ -32,23 +32,23 @@ structure SMLNJVersion : sig
     val size = Int.toString(SMLofNJ.SysInfo.getArchSize())
 
     (* use buildDate (i.e., boot time) if no release date *)
-    val releaseDate = (case "October 19, 2026"
+    val releaseDate = (case "December 11, 2026"
            of "" => Date.toString (Date.fromTimeLocal (Time.now ()))
             | d => d
           (* end case *))
 
     val version = {
-	    system = "Standard ML of New Jersey",
-	    version_id = [2026, 3],
-	    suffix = "",
-	    releaseDate = releaseDate
+            system = "Standard ML of New Jersey",
+            version_id = [2026, 4],
+            suffix = "rc1",
+            releaseDate = releaseDate
           }
 
     fun toString {version_id, suffix} = let
-	  val vn = String.concatWithMap "." Int.toString version_id
-	  in
-	    if suffix = "" then vn else concat[vn, "-", suffix]
-	  end
+          val vn = String.concatWithMap "." Int.toString version_id
+          in
+            if suffix = "" then vn else concat[vn, "-", suffix]
+          end
 
     fun fromString s = let
           fun decodeId (versId, suffix) = let
@@ -74,9 +74,9 @@ structure SMLNJVersion : sig
     val version' = toString {version_id = #version_id version, suffix = #suffix version}
 
     val banner = concat [
-	    #system version,
+            #system version,
             " [Version ", version', "; ", size, "-bit; ",
-	    releaseDate, "]"
-	  ]
+            releaseDate, "]"
+          ]
 
   end

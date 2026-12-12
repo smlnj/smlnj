@@ -95,7 +95,7 @@ fun findFetch(v,k) body =
 	| f (FIX(_,e)) = f e
 	| f (BRANCH(_,_,_,e1,e2)) = findFetch(v,k) e1 andalso findFetch(v,k) e2
 	| f (LOOKER(_,_,_,_,e)) = f e
-	| f (SETTER(_,_,e)) = f e
+        | f (SETTER(_,_,_,e)) = f e
 	| f (ARITH(_,_,_,_,e)) = f e
 	| f (PURE(_,_,_,_,e)) = f e
 	| f (RCC(_,_,_,_,_,e)) = f e
@@ -143,12 +143,12 @@ val rec pass1 =
   | OFFSET (i,v,w,e) => (escape v; pass1 e)
   | SWITCH(v,c,el) => (escape v; app pass1 el)
   | BRANCH(i,vl,c,e1,e2) => (app escape vl; pass1 e1; pass1 e2)
-  | SETTER(i,vl,e) => (app escape vl; pass1 e)
+  | SETTER(i,vl,_,e) => (app escape vl; pass1 e)
   | LOOKER(i,vl,w,_,e) => (app escape vl; pass1 e)
   | ARITH(i,vl,w,_,e) => (app escape vl; pass1 e)
   | PURE(i,vl,w,_,e) => (app escape vl; pass1 e)
   | RCC(_,_,_,vl,wtl,e) => (app escape vl; pass1 e)
-  | APP(VAR f, vl) =>
+  | APP(_, VAR f, vl) =>
       let fun loop (t::r,vl0 as (VAR v)::vl,n) =
 		    (case (t,get v)
 		      of (BOT,RECinfo sz) =>
@@ -170,7 +170,7 @@ val rec pass1 =
 	    of FNinfo{arity as ref al,...} => arity := loop(al,vl,0)
 	     | _ => ()
       end
-  | APP(f, vl) => app escape vl
+  | APP(_, f, vl) => app escape vl
   | FIX(l, e) => (app enterFN l;
 		  app (fn (_,_,_,_,body) => pass1 body) l;
 		  pass1 e;
@@ -182,12 +182,12 @@ val rec reduce =
    | OFFSET(i,v,w,e) => OFFSET(i,v,w,reduce e)
    | SWITCH(v,c,el) => SWITCH(v,c,map reduce el)
    | LOOKER(i,vl,w,t,e) => LOOKER(i,vl,w,t,reduce e)
-   | SETTER(i,vl,e) => SETTER(i,vl,reduce e)
+   | SETTER(i,vl,l,e) => SETTER(i,vl,l,reduce e)
    | ARITH(i,vl,w,t,e) => ARITH(i,vl,w,t,reduce e)
    | PURE(i,vl,w,t,e) => PURE(i,vl,w,t,reduce e)
    | RCC(k,l,p,vl,wtl,e) => RCC(k,l,p,vl,wtl,reduce e)
    | BRANCH(i,vl,c,e1,e2) => BRANCH(i,vl,c,reduce e1,reduce e2)
-   | APP(f as VAR fv, vl) =>
+   | APP(l, f as VAR fv, vl) =>
         (case get fv
 	  of FNinfo{arity=ref al,alias=ref(SOME f'),...} =>
 	      let fun loop(COUNT(cnt,_)::r,v::vl,args) =
@@ -199,11 +199,11 @@ val rec reduce =
 		  in  g(0,args)
 		  end
 		    | loop(_::r,v::vl,args) = loop(r,vl,v::args)
-		    | loop(_,_,args) = APP(VAR f', rev args)
+                    | loop(_,_,args) = APP(l, VAR f', rev args)
 	      in loop(al,vl,nil)
 	      end
-	   | _ => APP(f,vl))
-   | APP(f,vl) => APP(f,vl)
+           | _ => APP(l,f,vl))
+   | APP(l,f,vl) => APP(l,f,vl)
    | FIX(l,e) =>
       let fun vars (0, l, l') = (l, l')
 	    | vars (i, l, l') = vars(i-1, LV.mkLvar()::l, CPSUtil.BOGt::l')
@@ -227,7 +227,7 @@ val rec reduce =
 		    let val (nargs,ncl,bt) = newargs(al,vl,cl)
 			val wl = map LV.dupLvar vl
 		    in
-			(fk,f,wl,cl,APP(VAR f,map VAR wl))::
+                        (fk,f,wl,cl,mkAPP(VAR f,map VAR wl))::
 			(fk,f',nargs,ncl,bt body) :: process_args rest
 		    end
 	         | _ => fdef :: process_args rest)

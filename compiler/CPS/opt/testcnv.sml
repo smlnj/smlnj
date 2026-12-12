@@ -48,7 +48,7 @@ structure TestCnv : sig
 
     fun sLT sz = P.CMP{oper=P.LT, kind=P.INT sz}
     fun uLE sz = P.CMP{oper=P.LTE, kind=P.UINT sz}
-    fun branch (cmp, args, k1, k2) = C.BRANCH(cmp, args, LV.mkLvar(), k1, k2)
+    fun branch (cmp, args, k1, k2) = C.mkBRANCH(cmp, args, k1, k2)
     fun zero ty = C.NUM{ival=0, ty=ty}
 
     (* force an overflow trap by adding the 2^63+2^63 *)
@@ -85,18 +85,19 @@ structure TestCnv : sig
 	      val x' = LV.mkLvar()
 	      in
 		C.FIX([(C.CONT, jk, [x], [C.NUMt toTy], k)],
-                C.FIX([(C.CONT, trapK, [LV.mkLvar()], [C.ENUMt], mkTrap(C.APP(jk', [zero toTy])))],
+                C.FIX([(C.CONT, trapK, [LV.mkLvar()], [C.ENUMt],
+                    mkTrap(C.mkAPP(jk', [zero toTy])))],
 		  branch(sLT from, [v, num minToInt],
-		    C.APP(trapK', [C.ENUM 0]),
+                    C.mkAPP(trapK', [C.ENUM 0]),
 		    branch(sLT from, [num maxToInt, v],
-		      C.APP(trapK', [C.ENUM 0]),
+                      C.mkAPP(trapK', [C.ENUM 0]),
 (* FIXME: the following `C.ARITH(C.TEST{from=from, to=tty}` really should be
  * `C.PURE(C.TRUNC{from=from, to=to}", since we have already done the range test,
  * but the `TRUNC` causes the sign extension to be masked out for negative numbers.
  * (see Issue #476)
  *)
 		      C.ARITH(P.TEST{from=from, to=tty}, [v], x', C.NUMt toTy,
-                        C.APP(jk', [C.VAR x']))))))
+                        C.mkAPP(jk', [C.VAR x']))))))
 	      end
 	    else bug "TEST with unexpected precisions"
       | test _ = bug "TEST with bogus arguments"
@@ -119,11 +120,11 @@ structure TestCnv : sig
 		C.FIX([(C.CONT, jk, [x], [C.NUMt toTy], k)],
 		  branch(uLE from, [v, num maxToInt],
 		    C.PURE(P.TRUNC{from=from, to=to}, [v], x', ty,
-		      C.APP(jk', [C.VAR x'])),
+                      C.mkAPP(jk', [C.VAR x'])),
 (*
 		    C.TRAP(C.APP(jk', [v]))))
 *)
-		    mkTrap (C.APP(jk', [zero toTy]))))
+                    mkTrap (C.mkAPP(jk', [zero toTy]))))
 	      end
       | testu _ = bug "TESTU with bogus arguments"
 

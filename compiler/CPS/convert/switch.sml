@@ -22,7 +22,7 @@ structure Switch : sig
 	    arg     : CPS.value,
 	    sign    : Access.consig,
 	    cases   : (PLambda.con * CPS.cexp) list,
-	    default : CPS.cexp
+            default : unit -> CPS.cexp
 	  } -> CPS.cexp
 
   end = struct
@@ -89,7 +89,7 @@ structure Switch : sig
 		  then (lb, ub, n, cases) :: chunks
 		  else let (* fill in any gap *)
 		    fun fill (i, n, cases) = if (ub < i)
-			  then fill (i - 1, n + 1, (i, default) :: cases)
+                          then fill (i - 1, n + 1, (i, default ()) :: cases)
 			  else (n, cases)
 		    val (n', cases') = fill (lb' - 1, n', cases')
 		    in
@@ -116,17 +116,18 @@ structure Switch : sig
   (* generate a switch for a tagged numeric type.  If the optRange is `SOME n`, then
    * the range of possible values is `0..n`.
    *)
-    fun taggedNumSwitchWith _ (_, [], default, _) = default
+    fun taggedNumSwitchWith _ (_, [], default, _) = default ()
       | taggedNumSwitchWith {tagValue, kind=nk} (arg, cases, default, optRange) = let
 	  val nCases = List.length cases
 	(* sort cases *)
 	  val cases = numSort cases
 	(* equality test branch *)
 	  fun ifeq (i, tr, fl) =
-		CPS.BRANCH(CPS.P.CMP{oper=CPS.P.EQL, kind=nk}, [arg, tagValue i], mkv(), tr, fl)
+                CPS.mkBRANCH(
+                  CPS.P.CMP{oper=CPS.P.EQL, kind=nk}, [arg, tagValue i], tr, fl)
 	(* less-than test branch *)
 	  fun ifless (a, b, tr, fl) =
-		CPS.BRANCH(CPS.P.CMP{oper=CPS.P.LT, kind=nk}, [a, b], mkv(), tr, fl)
+                CPS.mkBRANCH(CPS.P.CMP{oper=CPS.P.LT, kind=nk}, [a, b], tr, fl)
 	(* Convert the selected tag to a zero-based numeric switch index. *)
 	  fun subtract (arg, lb, k) = (case nk
 		 of CPS.P.ENUM => pure(CPS.P.CAST, [arg], tagNumTy,
@@ -146,22 +147,22 @@ structure Switch : sig
 		fun gen (_, [(_, _, _, [(i, act)])], lo, hi) = (* one singleton chunk *)
 		      if (lo = i) andalso (hi = i)
 			then act
-			else ifeq(i, act, default)
+                        else ifeq(i, act, default ())
 		  | gen (_, [(lb, ub, n, cases)], lo, hi) = let (* one chunk with multiple cases *)
 		    (* project out actions from cases *)
 		      val actions = List.map #2 cases
 		    (* the switch *)
 		      val exp = if (lb = 0)
-			    then CPS.SWITCH(arg, mkv(), actions)
+                            then CPS.mkSWITCH(arg, actions)
 			    else subtract(arg, lb,
-			      fn arg' => CPS.SWITCH(arg', mkv(), actions))
+                              fn arg' => CPS.mkSWITCH(arg', actions))
 		    (* add lower-bound check (if necessary) *)
 		      val exp = if (lo < lb)
-			    then ifless(arg, tagValue lb, default, exp)
+                            then ifless(arg, tagValue lb, default (), exp)
 			    else exp
 		    (* add upper-bound check (if necessary) *)
 		      val exp = if (ub < hi)
-			    then ifless(tagValue ub, arg, default, exp)
+                            then ifless(tagValue ub, arg, default (), exp)
 			    else exp
 		      in
 			exp
@@ -182,7 +183,7 @@ structure Switch : sig
 		  gen (length chunks, chunks, lo0, hi0)
 		end
 	(* map non-exhaustice cases to if-then-else sequence *)
-	  fun ifelseWDefault [] = default
+          fun ifelseWDefault [] = default ()
 	    | ifelseWDefault ((i, act)::r) = ifeq(i, act, ifelseWDefault r)
 	(* map exhaustice cases to if-then-else sequence *)
 	  fun ifelse [] = bug "taggedNumSwitch: impossible"
@@ -202,11 +203,11 @@ structure Switch : sig
 			  | CPS.P.ENUM => true
 			  | _ => false)
 		(* switch with upper-bound test *)
-		  val exp = ifless(tagValue hi, arg, default, switch'(lo, hi))
+                  val exp = ifless(tagValue hi, arg, default (), switch'(lo, hi))
 		(* add lower-bound test, if necessary *)
 		  val exp = if unsigned andalso lo = 0
 			then exp (* no test required *)
-			else ifless(arg, tagValue lo, default, exp)
+                        else ifless(arg, tagValue lo, default (), exp)
 		  in
 		    exp
 		  end
@@ -224,8 +225,9 @@ structure Switch : sig
 
   (* generate a switch for a boxed integer/word type. *)
     fun boxedNumSwitch (arg, CPS.NUMt ty, nk, cases, default) = let
-	  fun branch (cmpOp, i, tr, fl) = CPS.BRANCH(
-		CPS.P.CMP{oper=cmpOp, kind=nk}, [arg, CPS.NUM{ival = i, ty = ty}], mkv(),
+          fun branch (cmpOp, i, tr, fl) = CPS.mkBRANCH(
+                CPS.P.CMP{oper=cmpOp, kind=nk},
+                [arg, CPS.NUM{ival = i, ty = ty}],
 		tr,
 		fl)
 	  val cases = numSort cases
@@ -247,7 +249,7 @@ structure Switch : sig
 			gen (n-m-1, cases2)))
 		  end
 		else let (* linear search *)
-		  fun genCase [] = default
+                  fun genCase [] = default ()
 		    | genCase ((i, act)::r) = branch(CPS.P.EQL, i, act, genCase r)
 		  in
 		    genCase cases
@@ -257,8 +259,8 @@ structure Switch : sig
 	  end (* boxedNumSwitch *)
 
   (* generate a switch for string patterns *)
-    fun stringSwitch (arg, cases, default : CPS.cexp) = let
-	  fun ifeq (s, tr, fl) = CPS.BRANCH(CPS.P.STREQL s, [arg], mkv(), tr, fl)
+    fun stringSwitch (arg, cases, default : unit -> CPS.cexp) = let
+          fun ifeq (s, tr, fl) = CPS.mkBRANCH(CPS.P.STREQL s, [arg], tr, fl)
 	  fun un_str (PL.STRINGcon s, act) = (s, act)
 	    | un_str _ = bug "un_str"
 	(* group cases by length of the string *)
@@ -282,7 +284,7 @@ structure Switch : sig
 	(* generate tests for a given group of strings *)
 	  fun genGrp (0, (_, act)::_) = (0 : IntInf.int, act)
 	    | genGrp (n, cases) = let
-		fun try [] = default
+                fun try [] = default ()
 		  | try ((s, act) :: r) = ifeq(s, act, try r)
 		in
 		  (n, try cases)
@@ -319,37 +321,37 @@ structure Switch : sig
 	      | A.CSIG(1, nu) => let
 		(* only one boxed constructor, so get the action for that case *)
 		  val boxedAct = (case boxed
-			 of [] => default
+                         of [] => default ()
 			  | (_, act)::_ => act
 			(* end case *))
 		  val unboxedAct = (case unboxed
-			 of [] => default
+                         of [] => default ()
 			  | _ => pure(CPS.P.UNBOX, [arg], tagEnumTy,
 			      fn x => enumSwitch(x, unboxed, default, SOME(nu-1)))
 			(* end case *))
 		  in
-		    CPS.BRANCH(CPS.P.BOXED, [arg], mkv(), boxedAct, unboxedAct)
+                    CPS.mkBRANCH(CPS.P.BOXED, [arg], boxedAct, unboxedAct)
 		  end
 	      | A.CSIG(nb, nu) => let
 		  val boxedAct = (case boxed
-			 of [] => default
+                         of [] => default ()
 			  | _ => pure(CPS.P.GETCON, [arg], tagEnumTy,
 			      fn x => enumSwitch(x, boxed, default, SOME(nb-1)))
 			(* end case *))
 		  val unboxedAct = (case unboxed
-			 of [] => default
+                         of [] => default ()
 			  | _ => pure(CPS.P.UNBOX, [arg], tagEnumTy,
 			      fn x => enumSwitch(x, unboxed, default, SOME(nu-1)))
 			(* end case *))
 		  in
-		    CPS.BRANCH(CPS.P.BOXED, [arg], mkv(), boxedAct, unboxedAct)
+                    CPS.mkBRANCH(CPS.P.BOXED, [arg], boxedAct, unboxedAct)
 		  end
 	      | A.CNIL => bug "dataconSwitch"
 	    (* end case *)
 	  end
 
   (* generate switch code for the given argument and cases *)
-    fun switch {rename} {cases=[], default, ...} = default
+    fun switch {rename} {cases=[], default, ...} = default ()
       | switch {rename} {arg, sign, cases as (c, _)::_, default} = (case c
 	   of PL.INTcon{ival, ty} => let
 		fun un_int (PL.INTcon{ival, ...}, act) = (ival, act)
@@ -372,9 +374,9 @@ structure Switch : sig
 	    | PL.STRINGcon _ => stringSwitch(arg, cases, default)
 	    | PL.DATAcon((_, A.EXN _, _), _, _) => let
 		val x = mkv()
-		fun gen [] = default
+                fun gen [] = default ()
 		  | gen ((PL.DATAcon((_, A.EXN(A.LVAR p), _), _, _), act)::r) =
-		      CPS.BRANCH(CPS.P.PNEQ, [CPS.VAR x, rename p], mkv(), gen r, act)
+                      CPS.mkBRANCH(CPS.P.PNEQ, [CPS.VAR x, rename p], gen r, act)
 		  | gen _ = bug "exnSwitch"
 		in
 		  CPS.PURE(CPS.P.GETEXN, [arg], x, CPSUtil.BOGt, gen cases)

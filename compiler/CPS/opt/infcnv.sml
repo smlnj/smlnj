@@ -62,10 +62,10 @@ end = struct
 		    val v' = LV.mkLvar ()
 		    in
 		      C.PURE (prim{from=sz, to=boxNumSz}, [x], v', boxNumTy,
-			C.APP (f, [C.VAR k, C.VAR v']))
+                        C.mkAPP (f, [C.VAR k, C.VAR v']))
 		    end
 		else if (sz = boxNumSz)
-		  then C.APP (f, [C.VAR k, x])
+                  then C.mkAPP (f, [C.VAR k, x])
 		  else let
 		  (* for a 64-bit argument on 32-bit target, we need to extern the
 		   * argument to a pair of 32-bit words, before calling the
@@ -76,7 +76,7 @@ end = struct
 		    in
 		      C.SELECT(0, x, hi, boxNumTy,
 		      C.SELECT(1, x, lo, boxNumTy,
-			C.APP (f, [C.VAR k, C.VAR hi, C.VAR lo])))
+                        C.mkAPP (f, [C.VAR k, C.VAR hi, C.VAR lo])))
 		    end
 	  in
 	    C.FIX ([(C.CONT, k, [v], [t], e)], body)
@@ -94,10 +94,10 @@ end = struct
 		in
 		  C.FIX (
 		    [(C.CONT, k, [v'], [boxNumTy], retContBody)],
-		    C.APP (f, [C.VAR k, x]))
+                    C.mkAPP (f, [C.VAR k, x]))
 		end
 	    else if (sz = boxNumSz)
-	      then C.FIX ([(C.CONT, k, [v], [t], e)], C.APP (f, [C.VAR k, x]))
+              then C.FIX ([(C.CONT, k, [v], [t], e)], C.mkAPP (f, [C.VAR k, x]))
 	      else let
 	      (* for a 64-bit result on 32-bit target, we need to intern the
 	       * result, which will be a packed pair of 32-bit words.
@@ -110,7 +110,7 @@ end = struct
 		in
 		  C.FIX (
 		    [(C.CONT, k, [hi, lo], [boxNumTy, boxNumTy], retContBody)],
-		    C.APP (f, [C.VAR k, x]))
+                    C.mkAPP (f, [C.VAR k, x]))
 		end
 	  end
       | truncInf _ = bug "truncInf: incorrect number of arguments"
@@ -126,10 +126,10 @@ end = struct
 		in
 		  C.FIX (
 		    [(C.CONT, k, [v'], [boxNumTy], retContBody)],
-		    C.APP (f, [C.VAR k, x]))
+                    C.mkAPP (f, [C.VAR k, x]))
 		end
 	    else if (sz = boxNumSz)
-	      then C.FIX ([(C.CONT, k, [v], [t], e)], C.APP (f, [C.VAR k, x]))
+              then C.FIX ([(C.CONT, k, [v], [t], e)], C.mkAPP (f, [C.VAR k, x]))
 	      else let
 	      (* for a 64-bit result on 32-bit target, we need to intern the
 	       * result, which will be a packed pair of 32-bit words.
@@ -142,7 +142,7 @@ end = struct
 		in
 		  C.FIX (
 		    [(C.CONT, k, [hi, lo], [boxNumTy, boxNumTy], retContBody)],
-		    C.APP (f, [C.VAR k, x]))
+                    C.mkAPP (f, [C.VAR k, x]))
 		end
 	  end
       | testInf _ = bug "testInf: incorrect number of arguments"

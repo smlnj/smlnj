@@ -108,6 +108,49 @@ Here is an update to the entry
 == Version 2026.3; 2026-10-19
 
 //--------------------------------------------------------------------
+[2026-12-11]::
++
+Added a flow-analysis-based closure converter for the CPS IR.  It uses
+0-CFA to group functions that can reach the same call site and chooses
+a calling convention individually for each group.  It also uses the
+result of 0-CFA to construct a more accurate call graph to analyze
+dynamic execution frequency and register pressure.  The new closure
+converter generates better code in most cases and is much more modular
+and extensible than the previous one.
++
+The new converter is enabled by default.  To use the previous converter,
+set `Control.CL.enable := false` or pass `-Ccl.enable=false` on the
+command line.
++
+owner:cs.uchicago.edu/~byronzhong[Byron Zhong]
+
+//--------------------------------------------------------------------
+[2026-12-8]::
++
+Add `UNDEF` expression and `UNREACHABLE` statement to the **CFG** IR.
+The first can be used to pad out argument lists and the second to
+notify **LLVM** that certain code paths are unreachable.
++
+owner:cs.uchicago.edu/~jhr[John Reppy]
+
+//--------------------------------------------------------------------
+[2026-12-1]::
++
+Added a label field for `APP` and `SETTER` expressions in the CPS IR.
+Most expressions already have a natural identifier; _i.e._, the bound
+variable, but not `APP` or `SETTER` (which do not bind anything). This
+change gives each expression a unique identity, which is useful when
+we want to have data structures whose indices are CPS expressions.
++
+Also added maps, sets, and hash tables that have CPS expressions and
+functions as keys.  These use the top-level label as the key.
++
+owner:cs.uchicago.edu/~byronzhong[Byron Zhong]
+
+//====================================================================
+== Version 2026.3; 2026-10-19
+
+//--------------------------------------------------------------------
 [2026-10-15]::
 +
 We have added "cpu" and "features" strings to the `TargetInfo` struct

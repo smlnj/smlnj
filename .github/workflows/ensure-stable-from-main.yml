@@ -1,0 +1,18 @@
+name: Stable branch policy
+
+on:
+  pull_request:
+    branches: [stable]
+
+jobs:
+  ensure-stable-from-main:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify source branch
+        if: >-
+          github.head_ref != 'main' ||
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Only the main branch of this repository may merge into stable."
+          exit 1
+

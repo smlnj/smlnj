@@ -139,14 +139,14 @@ val rec pass2 =
    fn RECORD(k,vl,w,e) => RECORD(k, map (map1 rename) vl, w, pass2 e)
     | SELECT(i,v,w,t,e) => SELECT(i, v, w, t, pass2 e)
     | OFFSET(i,v,w,e) => OFFSET(i, v, w, pass2 e)
-    | APP(f,vl) => APP(rename f, map rename vl)
+    | APP(l,f,vl) => APP(l, rename f, map rename vl)
     | SWITCH(v,c,el) => SWITCH(v, c,map pass2 el)
     | BRANCH(i,vl,c,e1,e2) =>
           BRANCH(i, map rename vl, c, pass2 e1, pass2 e2)
     | LOOKER(i,vl,w,t,e) => LOOKER(i,map rename vl, w, t, pass2 e)
     | ARITH(i,vl,w,t,e) => ARITH(i,map rename vl, w, t, pass2 e)
     | PURE(i,vl,w,t,e) => PURE(i,map rename vl, w, t, pass2 e)
-    | SETTER(i,vl,e) => SETTER(i,map rename vl, pass2 e)
+    | SETTER(i,vl,l,e) => SETTER(i,map rename vl, l, pass2 e)
     | RCC(k,l,p,vl,wtl,e) => RCC (k, l, p, map rename vl, wtl, pass2 e)
     | FIX(l,e) =>
 	FIX(map (fn (fk,f,vl,cl,body) => (fk,f,vl,cl,pass2 body)) l,
@@ -156,7 +156,7 @@ val rec reduce =
    fn RECORD(k,vl,w,e) => RECORD(k, map (map1 rename) vl, w, reduce e)
     | SELECT(i,v,w,t,e) => (addvt(w,t); SELECT(i, v, w, t, reduce e))
     | OFFSET(i,v,w,e) => OFFSET(i, v, w, reduce e)
-    | APP(f,vl) => APP(rename f, map rename vl)
+    | APP(l,f,vl) => APP(l, rename f, map rename vl)
     | SWITCH(v,c,el) => SWITCH(v, c,map reduce el)
     | BRANCH(i,vl,c,e1,e2) =>
           BRANCH(i, map rename vl, c, reduce e1, reduce e2)
@@ -166,7 +166,7 @@ val rec reduce =
           (addvt(w, t); ARITH(i,map rename vl, w, t, reduce e))
     | PURE(i,vl,w,t,e) =>
           (addvt(w, t); PURE(i,map rename vl, w, t, reduce e))
-    | SETTER(i,vl,e) => SETTER(i,map rename vl, reduce e)
+    | SETTER(i,vl,l,e) => SETTER(i,map rename vl, l, reduce e)
     | RCC (k,l,p,vl,wtl,e) =>
           (app addvt wtl; RCC (k, l, p, map rename vl, wtl, reduce e))
     | FIX(l,e) =>
@@ -190,7 +190,7 @@ val rec reduce =
                                  if not (member(w,f::vl)) then
                                     SOME(fn ce => SELECT(i,VAR w,v,t,h' ce),u)
                                  else NONE)
-                       | selectapp(APP(g,wl)) =
+                       | selectapp(APP(_,g,wl)) =
 			   let val g' = rename g
                                val z = (case g' of VAR x => member(x,f::vl)
                                                  | LABEL x => member(x,f::vl)

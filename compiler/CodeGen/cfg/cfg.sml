@@ -129,6 +129,7 @@ structure CFG =
       | LOOKER of {oper : CFG_Prim.looker, args : exp list}
       | PURE of {oper : CFG_Prim.pure, args : exp list}
       | SELECT of {idx : int, arg : exp}
+      | UNDEF of ty
 
     datatype stm
       = LET of exp * param * stm
@@ -153,6 +154,7 @@ structure CFG =
 					 *)
 	    k : stm			(* the continuation *)
 	  }
+      | UNREACHABLE
 
   (* the different kinds of fragments *)
     datatype frag_kind

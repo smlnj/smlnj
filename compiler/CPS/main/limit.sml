@@ -79,7 +79,7 @@ structure Limit : sig
 		    | C.RECORD(_, vl, _, e) => inc (length vl + 1, e)
 		    | C.SELECT(_, _, _, _, e) => continue e
 		    | C.OFFSET(_, _, _, e) => continue e
-		    | C.APP(C.LABEL lab, _) => (case maxPath lab
+                    | C.APP(_, C.LABEL lab, _) => (case maxPath lab
 			 of {kind=C.KNOWN, alloc} =>
 			    if allocSzW+alloc > MAX_ALLOC
 			      then (
@@ -92,9 +92,9 @@ structure Limit : sig
 		    | C.FIX _ => error "FIX in Limit.count"
 		    | C.SWITCH(_, _, el) => List.foldl (fn (e, n) => Int.max(continue e, n)) 0 el
 		    | C.BRANCH(_, _, _, e1, e2) => Int.max(continue e1, continue e2)
-		    | C.SETTER(P.ASSIGN, _, e) => inc (storeListSz, e)
-		    | C.SETTER(P.UPDATE, _, e) => inc (storeListSz, e)
-		    | C.SETTER(_, _, e) => continue e
+                    | C.SETTER(P.ASSIGN, _, _, e) => inc (storeListSz, e)
+                    | C.SETTER(P.UPDATE, _, _, e) => inc (storeListSz, e)
+                    | C.SETTER(_, _, _, e) => continue e
 		    | C.LOOKER(_, _, _, _, e) => continue e
 		    | C.ARITH(P.TEST_INF _, _, _, _, _) => error "TEST_INF in Limit.count"
 		    | C.ARITH(_, _, _, _, e) => continue e
@@ -165,13 +165,13 @@ structure Limit : sig
 		  | edges (C.SELECT(_,_,_,_,e)) = edges e
 		  | edges (C.OFFSET(_,_,_,e)) = edges e
 		  | edges (C.SWITCH(_,_,el)) = List.concat (map edges el)
-		  | edges (C.SETTER(_,_,e)) = edges e
+                  | edges (C.SETTER(_,_,_,e)) = edges e
 		  | edges (C.LOOKER(_,_,_,_,e)) = edges e
 		  | edges (C.ARITH(_,_,_,_,e)) = edges e
 		  | edges (C.PURE(_,_,_,_,e)) = edges e
 		  | edges (C.RCC(_,_,_,_,_,e)) = edges e
 		  | edges (C.BRANCH(_,_,_,a,b)) = edges a @ edges b
-		  | edges (C.APP(C.LABEL w, _)) = (case kindOf w of C.KNOWN => [w] | _ => [])
+                  | edges (C.APP(_, C.LABEL w, _)) = (case kindOf w of C.KNOWN => [w] | _ => [])
 		  | edges (C.APP _) = []
 		  | edges (C.FIX _) = error "FIX in Limit.mkNode"
 		in

@@ -79,7 +79,7 @@ fun prof(s,i) = (* Header to increment slot s by i *)
 	       LOOKER(P.subscript,[VAR a1,tagInt s],x,tagIntTy,
 	       ARITH(P.iadd,[VAR x,tagInt i],n,tagIntTy,
 	       LOOKER(P.getpseudo,[tagInt PROFREG],a2,BOGt,
-	       SETTER(P.unboxedupdate,[VAR a2,tagInt s,VAR n],ce)))))
+               mkSETTER(P.unboxedupdate,[VAR a2,tagInt s,VAR n],ce)))))
 	   end)
 
 fun profSlots(base,slots,ovfl) cost =
