@@ -72,7 +72,7 @@ Here is a list of the issues and pull requests that are closed with this release
 | [.bugid]#483#
 | {pull-base}/483[Don't count nursery allocation again on every read of the GC counters]
 | [.bugid]#486#
-| {pull-base}/486[Fix the literal-bytecode slot allocator (a LOAD could return the wrong literal) - #486
+| {pull-base}/486[Fix the literal-bytecode slot allocator (a LOAD could return the wrong literal)]
 |=======
 
 We also fixed the following bugs that did not have issues
