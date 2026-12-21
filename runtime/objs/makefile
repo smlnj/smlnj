@@ -296,11 +296,13 @@ system-signals.h:	gen-unix-signals
 unix-sigtbl.c:	gen-unix-sigtbl
 	./gen-unix-sigtbl
 
-prim.o:		$(MACH_DIR)/$(TARGET).prim.asm \
+PRIM_HEADERS_AMD64 = $(MACH_DIR)/x86-syntax.h $(MACH_DIR)/x86-macros.h
+PRIM_HEADERS_ARM64 = $(MACH_DIR)/arm64-macros.h
+
+prim.o:		$(MACH_DIR)/$(TARGET).prim.asm $(PRIM_HEADERS_$(TARGET)) \
 		ml-sizes.h $(INC_DIR)/ml-base.h $(INC_DIR)/tags.h \
-		$(INC_DIR)/asm-base.h \
-		$(MACH_DIR)/x86-syntax.h \
-		mlstate-offsets.h
+		$(INC_DIR)/ml-values.h $(INC_DIR)/ml-request.h \
+		$(INC_DIR)/ml-limits.h mlstate-offsets.h
 	$(CPP) -D_ASM_ $(DEFS) $(INCLUDES) $(MACH_DIR)/$(TARGET).prim.asm > prim.s
 	$(AS) -o prim.o prim.s
 

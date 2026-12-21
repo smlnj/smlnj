@@ -119,6 +119,15 @@ owner:github.com/DzmingLi[Dzming Li]
 //--------------------------------------------------------------------
 [2026-12-21]::
 +
+Removed obsolete assembly and signal handling code for Alpha32, PA-RISC,
+PowerPC, SPARC and 32-bit x86. The build now tracks the assembly headers
+used by AMD64 and Arm64.
++
+owner:github.com/DzmingLi[Dzming Li]
+
+//--------------------------------------------------------------------
+[2026-12-21]::
++
 Removed the V1 literal decoder and the unused V2 encoder. The compiler
 emits V3 literal bytecode. The runtime can still load V2 literals from
 64-bit binfiles.

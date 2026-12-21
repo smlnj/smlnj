@@ -271,10 +271,10 @@ reg-mask.h:	gen-regmask.exe
 	.\gen-regmask.exe
 
 prim.obj:	$(MACH_DIR)\$(TARGET).prim.asm \
-		$(MACH_DIR)\x86-syntax.h \
-		ml-sizes.h reg-mask.h $(INC_DIR)\ml-base.h $(INC_DIR)\tags.h \
-		$(INC_DIR)\asm-base.h \
-		mlstate-offsets.h
+		$(MACH_DIR)\x86-syntax.h $(MACH_DIR)\x86-macros.h \
+		ml-sizes.h $(INC_DIR)\ml-base.h $(INC_DIR)\tags.h \
+		$(INC_DIR)\ml-values.h $(INC_DIR)\ml-request.h \
+		$(INC_DIR)\ml-limits.h mlstate-offsets.h
 	$(CPP) /D_ASM_  /DMASM_ASSEMBLER $(DEFS) /I$(MACH_DIR) $(INCLUDES) /Tc$(MACH_DIR)\$(TARGET).prim.asm > prim.s
 	$(AS) /c prim.s
 
