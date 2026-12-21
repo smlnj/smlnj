@@ -86,21 +86,19 @@ fi
 HOST_ARCH=$(to_upper $ARCH)
 HOST_OPSYS=$(to_upper $OPSYS)
 
-# determine the TARGET ARCH, OPSYS, SIZE, and ENDIANESS variables
+# determine the TARGET ARCH, OPSYS, and ENDIANESS variables
 #
 case $TARGET in
   amd64-unix)
     architecture=amd64
     TARGET_ARCH=AMD64;
     TARGET_OPSYS=UNIX
-    TARGET_SIZE=64
     TARGET_ENDIANESS=LITTLE
     ;;
   arm64-unix)
     architecture=arm64
     TARGET_ARCH=ARM64;
     TARGET_OPSYS=UNIX
-    TARGET_SIZE=64
     TARGET_ENDIANESS=LITTLE
     ;;
   *) echo "cmb-cross: unrecognized TARGET '$TARGET'"
@@ -115,19 +113,17 @@ unset VERSIONTOOL_BUMP_RELEASE
 
 echo "$this: build $TARGET-cross bin/boot files"
 $ROOT/bin/sml -DNO_PLUGINS \$smlnj/cmb.cm << XXXX
-#set (CMB.symval "CMB_CROSS") (SOME 1);
 #set (CMB.symval "ARCH_${HOST_ARCH}") NONE;
 #set (CMB.symval "OPSYS_${HOST_OPSYS}") NONE;
 #set (CMB.symval "ARCH_${TARGET_ARCH}") (SOME 1);
 #set (CMB.symval "OPSYS_${TARGET_OPSYS}") (SOME 1);
-#set (CMB.symval "TARGET_SIZE_${TARGET_SIZE}") (SOME 1);
 #set (CMB.symval "TARGET_${TARGET_ENDIANESS}_ENDIAN") (SOME 1);
 CMB.make' (SOME "$TARGET-cross");
 XXXX
 
 # the following is equivalent to running
 #
-#	./makeml -boot $TARGET-cross.boot.x86-unix -rebuild $architecture
+#	./makeml -boot $TARGET-cross.boot.amd64-unix -rebuild $architecture
 #
 echo "$this: cross compile to $TARGET"
 
