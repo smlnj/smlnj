@@ -51,7 +51,7 @@ structure PrimopBindings : sig
     val numUpdTy = p2(ar(tup[tv1, BT.intTy, tv2], BT.unitTy))
 
   (* address-sized word type *)
-    val addrTy = if Target.is64 then BT.word64Ty else BT.word32Ty
+    val addrTy = BT.word64Ty
 
   (* size and type of LargeWord.word *)
     val largeWSz = 64
@@ -443,22 +443,12 @@ structure PrimopBindings : sig
 	  end
 
   (* Additional conversions used by system/smlnj/init/target64-core-intinf.sml. *)
-    val prims = if Target.is64
-	  then prims :-:
-	      ("trunc_int64_to_word63", ar(BT.int64Ty, BT.wordTy), pTRUNC(64, intSz)) :-:
-	      ("trunc_word64_to_int63", ar(BT.word64Ty, BT.intTy), pTRUNC(64, intSz)) :-:
-	      ("copy_int64_to_word64", ar(BT.int64Ty, BT.word64Ty), pCOPY(64, 64)) :-:
-	      ("copy_word63_to_int64", ar(BT.wordTy, BT.int64Ty), pCOPY(intSz, 64)) :-:
-	      ("copy_word64_to_int64", ar(BT.word64Ty, BT.int64Ty), pCOPY(64, 64))
-	  else let
-	    in
-	      prims :-:
-	      ("trunc_int32_to_word31", ar(BT.int32Ty, BT.wordTy), pTRUNC(32, intSz)) :-:
-	      ("trunc_word32_to_int31", ar(BT.word32Ty, BT.intTy), pTRUNC(32, intSz)) :-:
-	      ("copy_int32_to_word32", ar(BT.int32Ty, BT.word32Ty), pCOPY(32, 32)) :-:
-	      ("copy_word31_to_int32", ar(BT.wordTy, BT.int32Ty), pCOPY(intSz, 32)) :-:
-	      ("copy_word32_to_int32", ar(BT.word32Ty, BT.int32Ty), pCOPY(32, 32))
-	    end
+    val prims = prims :-:
+          ("trunc_int64_to_word63", ar(BT.int64Ty, BT.wordTy), pTRUNC(64, intSz)) :-:
+          ("trunc_word64_to_int63", ar(BT.word64Ty, BT.intTy), pTRUNC(64, intSz)) :-:
+          ("copy_int64_to_word64", ar(BT.int64Ty, BT.word64Ty), pCOPY(64, 64)) :-:
+          ("copy_word63_to_int64", ar(BT.wordTy, BT.int64Ty), pCOPY(intSz, 64)) :-:
+          ("copy_word64_to_int64", ar(BT.word64Ty, BT.int64Ty), pCOPY(64, 64))
 
 (* REAL32: FIXME *)
   (* real/int conversions *)
@@ -474,9 +464,7 @@ structure PrimopBindings : sig
 	    r2i("round_real64_to_int63", false) :-:
 	    i2r("int63_to_real64", BT.intTy, intSz) :-:
 (* FIXME: add "word63_to_real64" *)
-	    (if Target.is64
-	      then i2r("int64_to_real64", BT.int64Ty, 64)
-	      else i2r("int32_to_real64", BT.int32Ty, 32))
+            i2r("int64_to_real64", BT.int64Ty, 64)
 	  end
 
   (* Char operations *)
@@ -510,9 +498,6 @@ structure PrimopBindings : sig
 
   (* primops for C FFI *)
     val prims = let
-	(* representation of pointers to raw values *)
-(* TODO: use BT.pointerTy tof the adrTy *)
-	  val adrTy = if Target.is64 then BT.word64Ty else BT.word32Ty
 	(* offsets into structs/arrays; currently limited to 32 bits, but should
 	 * be target specific.
 	 *)
@@ -532,12 +517,12 @@ structure PrimopBindings : sig
 	 * value in ML types.  The encoding also contains information about
 	 * calling conventions and reentrancy.)
 	 *)
-	  val rccTy = p3(ar(tup[adrTy, tv1, tv2], tv3))
+          val rccTy = p3(ar(tup[addrTy, tv1, tv2], tv3))
 	  fun mk (name, ty, p) = ("raw_" ^ name, ty, p)
 	  fun mkLd (name, ty, nk) =
-		("raw_load_" ^ name, ar(adrTy, ty), P.PRIM(CP.RAW_LOAD nk))
+                ("raw_load_" ^ name, ar(addrTy, ty), P.PRIM(CP.RAW_LOAD nk))
 	  fun mkSt(name, ty, nk) =
-		("raw_store_" ^ name, ar(tup[adrTy, ty], BT.unitTy), P.PRIM(CP.RAW_STORE nk))
+                ("raw_store_" ^ name, ar(tup[addrTy, ty], BT.unitTy), P.PRIM(CP.RAW_STORE nk))
 	  fun mkSub (name, ty, nk) =
 		("raw_sub_" ^ name, p1(ar(tup[tv1, offsetTy], ty)), P.PRIM(CP.RAW_LOAD nk))
 	  fun mkUpd (name, ty, nk) = (
