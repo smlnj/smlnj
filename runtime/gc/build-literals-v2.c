@@ -30,9 +30,6 @@
 #  define PRWORD	PRIu32
 #endif
 
-#define V1_MAGIC	0x19981022
-#define V2_MAGIC	0x20190921
-
 /* Codes for literal machine instructions (version 2) */
 enum {
     UNUSED = 0,

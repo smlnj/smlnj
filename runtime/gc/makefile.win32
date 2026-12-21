@@ -11,8 +11,7 @@ RANLIB =	lib
 LIB =		libgc.lib
 
 GC_OBJS =	init-gc.obj call-gc.obj minor-gc.obj major-gc.obj flip.obj gc-util.obj \
-		big-objects.obj ml-objects.obj obj-info.obj build-literals.obj \
-		old-literals.obj \
+		big-objects.obj ml-objects.obj obj-info.obj build-literals-v3.obj build-literals-v2.obj \
 		record-ops.obj \
 		$(CHECK_HEAP)
 
@@ -104,19 +103,19 @@ ml-objects.obj:	ml-objects.c \
 		heap.h arena-id.h
 	$(CC) /c $(CFLAGS) $(DEFS) $(INCLUDES) ml-objects.c
 
-build-literals.obj: \
-		build-literals.c \
+build-literals-v3.obj: \
+		build-literals-v3.c \
 		$(OBJS_DIR)\ml-sizes.h \
 		$(INC_DIR)\ml-base.h $(INC_DIR)\ml-objects.h $(INC_DIR)\tags.h \
 		heap.h arena-id.h
-	$(CC) /c $(CFLAGS) $(DEFS) $(INCLUDES) build-literals.c
+	$(CC) /c $(CFLAGS) $(DEFS) $(INCLUDES) build-literals-v3.c
 
-old-literals.obj: \
-		old-literals.c \
+build-literals-v2.obj: \
+		build-literals-v2.c \
 		$(OBJS_DIR)\ml-sizes.h \
 		$(INC_DIR)\ml-base.h $(INC_DIR)\ml-objects.h $(INC_DIR)\tags.h \
 		heap.h arena-id.h
-	$(CC) /c $(CFLAGS) $(DEFS) $(INCLUDES) old-literals.c
+	$(CC) /c $(CFLAGS) $(DEFS) $(INCLUDES) build-literals-v2.c
 
 record-ops.obj: \
 		record-ops.c \

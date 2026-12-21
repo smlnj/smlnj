@@ -9,3 +9,4 @@
 Makefile    whitespace=trailing-space
 makefile    whitespace=trailing-space
 *.mk        whitespace=trailing-space
+makefile.win32 whitespace=trailing-space,cr-at-eol

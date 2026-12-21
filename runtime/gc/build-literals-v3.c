@@ -32,7 +32,6 @@ PVT void OpcodeToString (Byte_t opcode, char *buf, size_t sz);
 #  define PRINT         PRId64
 #  define PRWORD        PRIu64
 
-#define V1_MAGIC        0x19981022
 #define V2_MAGIC        0x20190921
 #define V3_MAGIC        0x20260912
 
@@ -42,7 +41,6 @@ PVT void OpcodeToString (Byte_t opcode, char *buf, size_t sz);
 #define FREE_REQ_SZB    64*ONE_K
 
 /* for backward compatibility */
-ml_val_t BuildLiteralsV1 (ml_state_t *msp, Byte_t *lits, int pc, int len);
 ml_val_t BuildLiteralsV2 (ml_state_t *msp, Byte_t *code, int len, int maxDepth, int pc);
 
 #define VK_TAGINT       0
@@ -442,13 +440,7 @@ ml_val_t BuildLiterals (ml_state_t *msp, Byte_t *code, int len)
     Unsigned32_t magic = GetU32Arg(&state);
     int maxDepth = (int)GetU32Arg(&state);
 
-    if (magic == V1_MAGIC) {
-#ifdef DEBUG_LITERALS
-        SayDebug("# BuildLiterals: VERSION 1\n");
-#endif
-        return BuildLiteralsV1 (msp, code, state.pc, len);
-    }
-    else if (magic == V2_MAGIC) {
+    if (magic == V2_MAGIC) {
 #ifdef DEBUG_LITERALS
         SayDebug("# BuildLiterals: VERSION 2\n");
 #endif
