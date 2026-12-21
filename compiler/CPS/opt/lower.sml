@@ -7,9 +7,6 @@
  * be run after optimization, but before closure conversion.  The lowering
  * pass makes the following changes:
  *
- *	- expand 64-bit arithmetic to operations on pairs of 32-bit words
- *	  (on 32-bit targets only).
- *
  *	- replace conversions that involve the `IntInf.int` type with
  *	  calls to the pre-basis library code (see `system/smlnj/init`),
  *
@@ -174,8 +171,7 @@ structure LowerCPS : sig
 		  (fk, f, formals, tl, cexp e)
 		end
 	  in
-	  (* we expand 64-bit operations first (if required) and then do the rest *)
-	    function (Num64Cnv.elim cfun)
+            function cfun
 	  end
 
   end

@@ -266,7 +266,6 @@ CPS/opt/expand.sml
 CPS/opt/flatten.sml
 CPS/opt/infcnv.sml
 CPS/opt/lower.sml
-CPS/opt/num64cnv.sml
 CPS/opt/streqlcnv.sml
 CPS/opt/testcnv.sml
 CPS/opt/uncurry.sml
