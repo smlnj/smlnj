@@ -3,18 +3,9 @@
  * COPYRIGHT (c) 2026 The Fellowship of SML/NJ (https://smlnj.org)
  * All rights reserved.
  *
- * Translation of primops to PLambda.  The translation adds extra
- * arguments to some primops so that they will be available for
- * the CPS lowering phase.  The extra arguments are as follows:
- *
- *	- for `COPY_INF`, `EXTEND_INF`, `TRUNC_INF`, and `TEST_INF`
- *        the function from `Core` that implements the operation is
- *	  added as a second argument.
- *
- *      - for most 64-bit arithmetic operations on 32-bit targets,
- *        the implementation functions from `Core` are added as a
- *	  second or third argument.  The exceptions are addition,
- *	  subtraction, negation, and the bit-wise operations.
+ * Translation of primops to PLambda. For COPY_INF, EXTEND_INF, TRUNC_INF
+ * and TEST_INF, pass the conversion function from Core to CPS lowering
+ * as a second argument.
  *)
 
 structure TransPrim : sig
@@ -239,27 +230,6 @@ structure TransPrim : sig
 
   (* zero literal for given word type *)
     fun lword0 (PO.UINT sz) = PL.WORD{ival = 0, ty = sz}
-
-  (* pick the name of an infinf conversion from "_Core" based on the size; for tagged
-   * numbers, we return the boxed conversion for the ML Value-sized numbers; a second
-   * conversion to/from the tagged representation will be applied to the result/argument.
-   *)
-    local
-      fun pickName (cvt32, cvt64) sz =
-	    if (sz = 64) then cvt64
-	    else if (sz = Tgt.mlValueSz) then cvt32
-	    else if (sz > Tgt.defaultIntSz)
-	      then bug(concat["bogus size ", Int.toString sz, " for intinf conversion"])
-	    else if Tgt.is64
-	      then cvt64
-	      else cvt32
-    in
-(* TODO: add specialized conversion for default int size *)
-    val truncInf = pickName ("truncInf32", "truncInf64")
-    val testInf = pickName ("testInf32", "testInf64")
-    val copyInf = pickName ("copy32Inf", "copy64Inf")
-    val extendInf = pickName ("extend32Inf", "extend64Inf")
-    end (* local *)
 
   (* trans : Primop.primop * Lty.lty * Lty.tyc list -> PLambda.lexp
    *
@@ -735,10 +705,10 @@ structure TransPrim : sig
                    * a second argument -- the routine from _Core that
                    * does the actual conversion to or from IntInf.
                    *)
-                   of CP.TRUNC_INF sz => inlFromInf ("TRUNC_INF", truncInf sz, p, lt)
-                    | CP.TEST_INF sz => inlFromInf ("TEST_INF", testInf sz, p, lt)
-                    | CP.COPY_INF sz => inlToInf ("COPY", copyInf sz, p, lt)
-                    | CP.EXTEND_INF sz => inlToInf ("EXTEND_INF", extendInf sz, p, lt)
+                   of CP.TRUNC_INF _ => inlFromInf ("TRUNC_INF", "truncInf64", p, lt)
+                    | CP.TEST_INF _ => inlFromInf ("TEST_INF", "testInf64", p, lt)
+                    | CP.COPY_INF _ => inlToInf ("COPY", "copy64Inf", p, lt)
+                    | CP.EXTEND_INF _ => inlToInf ("EXTEND_INF", "extend64Inf", p, lt)
                   (* default handling of common primops *)
                     | _ => PL.PRIM(FP.PRIM p, lt, ts)
                   (* end case *))

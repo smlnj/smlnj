@@ -47,9 +47,7 @@ end = struct
 
     fun bug msg = ErrorMsg.impossible ("IntInfCnv: " ^ msg)
 
-    val boxNumSz = Target.mlValueSz	(* 32 or 64 *)
-
-    val tagNumTy = C.NUMt{tag = true, sz = Target.defaultIntSz}
+    val boxNumSz = Target.mlValueSz
     val boxNumTy = C.NUMt{tag = false, sz = boxNumSz}
 
     fun toInf (prim, sz, [x, f], v, t, e) = let
@@ -66,18 +64,7 @@ end = struct
 		    end
 		else if (sz = boxNumSz)
                   then C.mkAPP (f, [C.VAR k, x])
-		  else let
-		  (* for a 64-bit argument on 32-bit target, we need to extern the
-		   * argument to a pair of 32-bit words, before calling the
-		   * conversion function.
-		   *)
-		    val hi = LV.mkLvar ()
-		    val lo = LV.mkLvar ()
-		    in
-		      C.SELECT(0, x, hi, boxNumTy,
-		      C.SELECT(1, x, lo, boxNumTy,
-                        C.mkAPP (f, [C.VAR k, C.VAR hi, C.VAR lo])))
-		    end
+                  else bug "toInf: invalid source size"
 	  in
 	    C.FIX ([(C.CONT, k, [v], [t], e)], body)
 	  end
@@ -98,20 +85,7 @@ end = struct
 		end
 	    else if (sz = boxNumSz)
               then C.FIX ([(C.CONT, k, [v], [t], e)], C.mkAPP (f, [C.VAR k, x]))
-	      else let
-	      (* for a 64-bit result on 32-bit target, we need to intern the
-	       * result, which will be a packed pair of 32-bit words.
-	       *)
-		val hi = LV.mkLvar ()
-		val lo = LV.mkLvar ()
-		val retContBody = C.RECORD(C.RK_RAWBLOCK, [
-			(C.VAR hi, C.OFFp 0), (C.VAR lo, C.OFFp 0)
-		      ], v, e)
-		in
-		  C.FIX (
-		    [(C.CONT, k, [hi, lo], [boxNumTy, boxNumTy], retContBody)],
-                    C.mkAPP (f, [C.VAR k, x]))
-		end
+              else bug "truncInf: invalid result size"
 	  end
       | truncInf _ = bug "truncInf: incorrect number of arguments"
 
@@ -130,20 +104,7 @@ end = struct
 		end
 	    else if (sz = boxNumSz)
               then C.FIX ([(C.CONT, k, [v], [t], e)], C.mkAPP (f, [C.VAR k, x]))
-	      else let
-	      (* for a 64-bit result on 32-bit target, we need to intern the
-	       * result, which will be a packed pair of 32-bit words.
-	       *)
-		val hi = LV.mkLvar ()
-		val lo = LV.mkLvar ()
-		val retContBody = C.RECORD(C.RK_RAWBLOCK, [
-			(C.VAR hi, C.OFFp 0), (C.VAR lo, C.OFFp 0)
-		      ], v, e)
-		in
-		  C.FIX (
-		    [(C.CONT, k, [hi, lo], [boxNumTy, boxNumTy], retContBody)],
-                    C.mkAPP (f, [C.VAR k, x]))
-		end
+              else bug "testInf: invalid result size"
 	  end
       | testInf _ = bug "testInf: incorrect number of arguments"
 
