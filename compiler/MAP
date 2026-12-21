@@ -111,9 +111,6 @@ Basics/
     target.sig
       Defines target attributes (e.g. sizes)
       defs: TARGET
-    target32.sml
-      Defines 32-bit target attributes
-      defs: Target: TARGET
     target64.sml
       Defines 64-bit target attributes
       defs: Target: TARGET

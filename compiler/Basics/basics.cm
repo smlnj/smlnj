@@ -132,16 +132,7 @@ is
   compiler/endianess-little.sml
 #endif
 
-#if defined(TARGET_SIZE_32)
-  compiler/target32.sml
-#elif defined(TARGET_SIZE_64)
   compiler/target64.sml
-  (* falling back on host-specific size spec *)
-#elif defined(SIZE_32)
-  compiler/target32.sml
-#else
-  compiler/target64.sml
-#endif
 
   prim/c-types.sml
   prim/num-kind.sml
