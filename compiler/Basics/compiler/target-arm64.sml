@@ -17,7 +17,6 @@ structure Target : TARGET =
     val defaultIntSz = 63
     val fixedIntSz = 64
     val defaultRealSz = 64
-    val is64 = true
     val alignInBytes = 8
 
     (* AMD64 features *)

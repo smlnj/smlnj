@@ -13,10 +13,7 @@ signature TARGET =
     (* the size of a machine address in bits *)
     val pointerSz : int
 
-    (* the size of an ML value (aka "word") in bits on the target; usually this
-     * is the natural pointer size, but some 64-bit targets (e.g., the Alpha)
-     * have used 32-bits for ML words in the past.
-     *)
+    (* the size of an ML value in bits *)
     val mlValueSz : int
 
     (* the size of the default "int" type *)
@@ -28,13 +25,10 @@ signature TARGET =
     (* the size of the default "real" type (usually 64-bits) *)
     val defaultRealSz : int
 
-    (* true for 64-bit targets *)
-    val is64 : bool
-
     (* standard alignment in bytes (= mlValueSz div 8) *)
     val alignInBytes : int
 
-    (* true for big-endian targets (SPARC, PPC) *)
+    (* true for big-endian targets *)
     val bigEndian : bool
 
     (* a list of hardware supported features.  These should be a subset of
