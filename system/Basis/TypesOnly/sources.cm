@@ -13,12 +13,4 @@ Group is
 	basis-structs.sml
 	basis-time.sml
 
-#if defined(SIZE_32)
-
-	bind-target-32-bit.sml
-
-#else (* 64-bits *)
-
 	bind-target-64-bit.sml
-
-#endif

@@ -341,11 +341,7 @@ is
         Unsafe/pointer.sml
         Unsafe/unsafe.sig
         Unsafe/unsafe.sml
-#if defined(SIZE_32)
-        Unsafe/target32-object.sml
-#else
         Unsafe/target64-object.sml
-#endif
         OS/os.sig
         OS/os-filesys.sig
         OS/os-path.sig
@@ -469,9 +465,6 @@ is
         Real/real64-nextafter.sml
         Real/real64-rem.sml
 
-#if defined(SIZE_32)
-	/* no longer supported */
-#else
         Target64Bit/bind-structs.sml
         Target64Bit/int.sml
         Target64Bit/int64.sml
@@ -486,7 +479,6 @@ is
         Target64Bit/real64-to-intinf.sml
         Target64Bit/word.sml
         Target64Bit/word64.sml
-#endif
 
         bind-structs.sml
 
@@ -544,11 +536,7 @@ is
         Unix/unix.sml
 #elif defined(OPSYS_WIN32)
 
-#if defined(SIZE_32)
-        Win32/win32-handle.sml
-#else (* 64-bits *)
         Win32/win64-handle.sml
-#endif
 
         Win32/pre-os.sml
         Win32/win32-general.sig

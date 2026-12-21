@@ -176,13 +176,8 @@ Library
 	structure Word8VectorSlice
 
 (* target-size dependent modules *)
-#if defined(SIZE_32)
-	structure Int31
-	structure Word31
-#else (* 64-bits *)
 	structure Int63
 	structure Word63
-#endif
 
 	structure Either	(* proposal 2015-002 *)
 	structure Fn		(* proposal 2015-005 *)
@@ -273,12 +268,4 @@ is
 	Implementation/sources.cm
 
 	Exports/bind-common.sml
-#if defined (SIZE_32)
-
-	Exports/bind-target-32-bit.sml
-
-#else (* 64-bits *)
-
 	Exports/bind-target-64-bit.sml
-
-#endif
