@@ -129,11 +129,7 @@ bind-core (xCore) xcore = xcore.sml (core)
 # The rest of the DAG...
 # (Everybody implicitly depends on xcore to have access to _Core.)
 bind inline = target64-inline.sml (core, primitive, xcore)
-# The PPC does not have hardware support for sqrt
-ifdef ARCH_PPC \
-	bind math-inlT = math-built-in-none.sml (core, primitive, xcore)
-ifndef ARCH_PPC \
-	bind math-inlT = math-built-in.sml (core, primitive, xcore)
+bind math-inlT = math-built-in.sml (core, primitive, xcore)
 
 # raw memory support for FFI (but not when cross compiling)
 ifndef CMB_CROSS ifdef ARCH_X86 \
