@@ -131,22 +131,6 @@ bind-core (xCore) xcore = xcore.sml (core)
 bind inline = target64-inline.sml (core, primitive, xcore)
 bind math-inlT = math-built-in.sml (core, primitive, xcore)
 
-# raw memory support for FFI (but not when cross compiling)
-ifndef CMB_CROSS ifdef ARCH_X86 \
-	bind rawmem = target32-rawmem.sml (core, primitive, xcore)
-ifdef CMB_CROSS ifdef ARCH_X86 \
-	bind rawmem = rawmem-dummy.sml (core, primitive, xcore)
-ifndef CMB_CROSS ifdef ARCH_SPARC \
-	bind rawmem = rawmem.sml (core, primitive, xcore)
-ifdef CMB_CROSS ifdef ARCH_SPARC \
-	bind rawmem = rawmem-dummy.sml (core, primitive, xcore)
-ifndef CMB_CROSS ifdef ARCH_PPC \
-	bind rawmem = rawmem.sml (core, primitive, xcore)
-ifdef CMB_CROSS ifdef ARCH_PPC \
-	bind rawmem = rawmem-dummy.sml (core, primitive, xcore)
-ifndef ARCH_X86 ifndef ARCH_SPARC ifndef ARCH_PPC \
-	bind rawmem = rawmem-dummy.sml (core, primitive, xcore)
-
 bind pp = pre-perv.sml (inline, order, xcore)
 bind ps = pre-string.sml (core, inline, pp, xcore)
 bind ss-sig = substring.sig (pp, inline, xcore)
@@ -165,4 +149,4 @@ bind-core (xCore) pervasive = pervasive.sml (core, ps, ss, pp, print-hook, \
 
 # Report the results to the world...
 return (pervasive) inline math-inlT print-hook use-hook exn-info-hook core \
-    init-utils rawmem coreintinf
+    init-utils coreintinf
