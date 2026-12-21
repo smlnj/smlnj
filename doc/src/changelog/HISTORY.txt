@@ -125,6 +125,15 @@ emits V3 literal bytecode. The runtime can still load V2 literals from
 +
 owner:github.com/DzmingLi[Dzming Li]
 
+//--------------------------------------------------------------------
+[2026-12-21]::
++
+Removed `FreeMap`, `OldLimit` and the superseded implementation of
+`InvokeGC`. Updated `compiler/README` to describe the FLINT, CPS, CFG and
+LLVM stages of the compiler.
++
+owner:github.com/DzmingLi[Dzming Li]
+
 //====================================================================
 == Version 2026.4; 2026-12-11
 
