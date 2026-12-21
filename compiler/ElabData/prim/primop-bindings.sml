@@ -442,9 +442,7 @@ structure PrimopBindings : sig
 	    ("intinf_to_word8", wFrom BT.intinfTy, P.PRIM(CP.TRUNC_INF 8))
 	  end
 
-  (* some additional conversions that are used in system/smlnj/init/core-intinf.sml
-   * system/smlnj/init/core-int64.sml, and system/smlnj/init/core-word64.sml
-   *)
+  (* Additional conversions used by system/smlnj/init/target64-core-intinf.sml. *)
     val prims = if Target.is64
 	  then prims :-:
 	      ("trunc_int64_to_word63", ar(BT.int64Ty, BT.wordTy), pTRUNC(64, intSz)) :-:

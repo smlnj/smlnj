@@ -94,13 +94,6 @@
 #  clumsily).  For simple case (such as, for example, having different source
 #  files for different architectures), this facility should be easy to use.
 #
-#  Example:
-#   ...
-#   ifdef  ARCH_SPARC                  bind foo = foo-sparc.sml (bar, baz)
-#   ifdef  ARCH_X86                    bind foo = foo-x86.sml (bar, baz)
-#   ifndef ARCH_SPARC ifndef ARCH_X86  bind foo = foo-default.sml (bar, baz)
-#   ...
-#
 # See cm/bootstrap/build-initdg.sml for the code that processes this file.
 #
 
@@ -116,27 +109,13 @@ rts-placeholder rts = dummy.sml (asig, primitive)
 bind order = order.sml (primitive)
 
 # Minimal support for arbitrary-precision integers.
-ifdef SIZE_32 \
-	bind coreintinf = target32-core-intinf.sml (rts, order, primitive)
-ifdef SIZE_64 \
-	bind coreintinf = target64-core-intinf.sml (rts, order, primitive)
-
-# Minimal support for (simulated) 64-bit words on 32-bit target
-ifdef SIZE_32 \
-	bind coreword64 = core-word64.sml (rts, primitive, coreintinf)
-
-# Minimal support for (simulated) 64-bit ints on 32-bit target
-ifdef SIZE_32 \
-	bind coreint64 = core-int64.sml (rts, primitive, coreintinf)
+bind coreintinf = target64-core-intinf.sml (rts, order, primitive)
 
 # This defines the core environment to be used everywhere else...
 # (This binds the structure symbol "Core", which is not yet the one that
-# is used implicitly by the compiler.  Of course, "core.sml" itself cannot
+# is used implicitly by the compiler.  Of course, "target64-core.sml" itself cannot
 # yet have access to _Core.)
-ifdef SIZE_32 \
-	bind core = target32-core.sml (rts, asig, coreintinf, coreword64, coreint64, primitive)
-ifdef SIZE_64 \
-	bind core = target64-core.sml (rts, asig, coreintinf, primitive)
+bind core = target64-core.sml (rts, asig, coreintinf, primitive)
 
 # Now we make the binding for structure _Core for use by the remaining
 # members of the init library. (Everybody else in the world gets access to
@@ -149,10 +128,7 @@ bind-core (xCore) xcore = xcore.sml (core)
 
 # The rest of the DAG...
 # (Everybody implicitly depends on xcore to have access to _Core.)
-ifdef SIZE_32 \
-	bind inline = target32-inline.sml (core, primitive, xcore)
-ifdef SIZE_64 \
-	bind inline = target64-inline.sml (core, primitive, xcore)
+bind inline = target64-inline.sml (core, primitive, xcore)
 # The PPC does not have hardware support for sqrt
 ifdef ARCH_PPC \
 	bind math-inlT = math-built-in-none.sml (core, primitive, xcore)
@@ -188,22 +164,9 @@ bind init-utils = init-utils.sml (ps ss-sig ss, xcore)
 # kept as small as possible and only bind non-modular things
 # (i.e., top-level types and values).
 # Make sure everybody else in the world gets access to structure _Core...
-ifdef SIZE_32 \
-	bind-core (xCore) pervasive = pervasive.sml (core, ps, ss, pp, print-hook, \
-						     use-hook, exn-info-hook, \
-						     coreintinf, \
-						     coreword64, coreint64, \
-						     math-inlT, inline, xcore)
-ifdef SIZE_64 \
-	bind-core (xCore) pervasive = pervasive.sml (core, ps, ss, pp, print-hook, \
-						     use-hook, exn-info-hook, \
-						     coreintinf, \
-						     math-inlT, inline, xcore)
+bind-core (xCore) pervasive = pervasive.sml (core, ps, ss, pp, print-hook, \
+    use-hook, exn-info-hook, coreintinf, math-inlT, inline, xcore)
 
 # Report the results to the world...
-ifdef SIZE_32 \
-	return (pervasive) inline math-inlT print-hook use-hook exn-info-hook core \
-			   init-utils rawmem coreintinf coreword64 coreint64
-ifdef SIZE_64 \
-	return (pervasive) inline math-inlT print-hook use-hook exn-info-hook core \
-			   init-utils rawmem coreintinf
+return (pervasive) inline math-inlT print-hook use-hook exn-info-hook core \
+    init-utils rawmem coreintinf
