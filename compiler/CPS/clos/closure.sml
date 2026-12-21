@@ -1385,9 +1385,6 @@ end
 val ((fk,f,vl,cl,ce),snum,nfreevars,ekfuns) =
   FreeClose.freemapClose(fk,f,vl,cl,ce)
 
-(* old freevars code, now obsolete, but left here for debugging *)
-(* val (ofreevars,_,_) = FreeMap.freemapClose ce *)
-
 (***************************************************************************
  * makenv: create the environments for functions in a FIX.                 *
  *    here bcsg and bcsf are the current contents of callee-save registers *
@@ -1396,28 +1393,6 @@ val ((fk,f,vl,cl,ce),snum,nfreevars,ekfuns) =
  *    the baseEnv, however it has the different "whereIs" table.           *
  ***************************************************************************)
 fun makenv(initEnv, bindings, bsn, bcsg, bcsf, bret) = let
-
-(* fun checkfree(v) = *)
-(*   let val free = ofreevars v *)
-(*       val {fv=nfree,lv=loopv,sz=_} = nfreevars v *)
-(*       val nfree = map #1 nfree *)
-(*       val _ = if (free <> nfree) *)
-(*               then (pr "^^^^ wrong free variable subset ^^^^ \n"; *)
-(*                     pr "OFree in "; vp v; pr ":"; ilist free; *)
-(*                     pr "NFree in "; vp v; pr ":"; ilist nfree; *)
-(*                     pr "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ \n") *)
-(*               else () *)
-(*       val _ = case loopv *)
-(*                of NONE => () *)
-(*                 | SOME sfree => *)
-(*                     (if subset (sfree,nfree) then () *)
-(*                      else (pr "****wrong free variable subset*** \n"; *)
-(*                            pr "Free in "; vp v; pr ":"; ilist nfree; *)
-(*                            pr "SubFree in "; vp v; pr ":";ilist sfree; *)
-(*                            pr "*************************** \n")) *)
-(*    in () *)
-(*   end *)
-(* val _ = app checkfree (map #2 bindings) *)
 
 val _ = COMMENT(fn() => (pr "BEGINNING MAKENV.\nFunctions: ";
            ilist (map #2 bindings); pr "Initial environment:\n";
