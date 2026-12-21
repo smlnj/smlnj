@@ -104,6 +104,17 @@ Here is an update to the entry
 //====================================================================
 //== Recent updates
 
+== Changes since 2026.4
+
+//--------------------------------------------------------------------
+[2026-12-21]::
++
+Removed the V1 literal decoder and the unused V2 encoder. The compiler
+emits V3 literal bytecode. The runtime can still load V2 literals from
+64-bit binfiles.
++
+owner:github.com/DzmingLi[Dzming Li]
+
 //====================================================================
 == Version 2026.4; 2026-12-11
 

@@ -1,11 +1,7 @@
-/*! \file build-literals.c
+/*! \file build-literals-v2.c
  *
- * This file implements a simple bytecode interpreter that implements a language
- * for initializing a record of compile-time constant values.
- *
- * This code needs to agree with the code generator in base/CPS/main/new-literals.sml
- *
- * See dev-notes/new-literals.md for a description of the bytecode.
+ * Compatibility decoder for V2 literal programs from 64-bit compilers.
+ * The V3 decoder reads the magic number and stack depth before dispatch.
  *
  * \author John Reppy
  */
@@ -22,19 +18,13 @@
 #include <inttypes.h>
 
 /* printf formats for Int_t/Word_t types */
-#ifdef SIZE_64
 #  define PRINT		PRId64
 #  define PRWORD	PRIu64
-#else
-#  define PRINT		PRId32
-#  define PRWORD	PRIu32
-#endif
 
 /* Codes for literal machine instructions (version 2) */
 enum {
     UNUSED = 0,
     INT,
-    INT32,
     INT64,
     BIGINT,
     IVEC,
@@ -50,7 +40,7 @@ enum {
     RECORD,
     VECTOR,
     RAW,	/* word-sized raw data */
-    RAW32,	/* 32-bit aligned raw data; will be padded to 64-bits on 64-bit targets */
+    RAW32,      /* 32-bit data padded to a full word */
     RAW64,	/* 64-bit aligned raw data */
     CONCAT,
     SAVE,
@@ -102,12 +92,7 @@ static struct instr_info {
 	/* 0x10 */ { INT, I8_ARG, 0, 0 },
 	/* 0x11 */ { INT, I16_ARG, 0, 0 },
 	/* 0x12 */ { INT, I32_ARG, 0, 0 },
-#ifdef SIZE_64
 	/* 0x13 */ { INT, I64_ARG, 0, 0 },
-#else /* SIZE_32 */
-	/* 0x13 */ { INVALID, NO_ARG, 0, 0 },
-#endif
-#ifdef SIZE_64
 	/* 0x14 */ { INVALID, NO_ARG, 0, 0 },
 	/* 0x15 */ { INVALID, NO_ARG, 0, 0 },
 	/* 0x16 */ { INVALID, NO_ARG, 0, 0 },
@@ -115,15 +100,6 @@ static struct instr_info {
 	/* 0x18 */ { INT64, I16_ARG, 0, 0 },
 	/* 0x19 */ { INT64, I32_ARG, 0, 0 },
 	/* 0x1A */ { INT64, I64_ARG, 0, 0 },
-#else /* SIZE_32 */
-	/* 0x14 */ { INT32, I8_ARG, 0, 0 },
-	/* 0x15 */ { INT32, I16_ARG, 0, 0 },
-	/* 0x16 */ { INT32, I32_ARG, 0, 0 },
-	/* 0x17 */ { INVALID, NO_ARG, 0, 0 },
-	/* 0x18 */ { INVALID, NO_ARG, 0, 0 },
-	/* 0x19 */ { INVALID, NO_ARG, 0, 0 },
-	/* 0x1A */ { INVALID, NO_ARG, 0, 0 },
-#endif
 	/* 0x1B */ { BIGINT, U32_ARG, 0, 0 },
 	/* 0x1C */ { IVEC, U8_ARG, 0, 0 },
 	/* 0x1D */ { IVEC, U32_ARG, 0, 0 },
@@ -405,7 +381,6 @@ STATIC_INLINE Unsigned32_t GetU32Arg (Byte_t *code)
     GetBytes(arg.b, code, sizeof(Unsigned32_t));
     return arg.u;
 }
-#ifdef SIZE_64
 STATIC_INLINE Int64_t GetI64Arg (Byte_t *code)
 {
     union { Byte_t b[sizeof(Int64_t)]; Int64_t i; } arg;
@@ -418,7 +393,6 @@ STATIC_INLINE Unsigned64_t GetU64Arg (Byte_t *code)
     GetBytes(arg.b, code, sizeof(Unsigned64_t));
     return arg.u;
 }
-#endif /* SIZE_64 */
 STATIC_INLINE double GetR32Arg (Byte_t *code)
 {
     union { Byte_t b[sizeof(float)]; float r; } arg;
@@ -431,11 +405,6 @@ STATIC_INLINE double GetR64Arg (Byte_t *code)
     GetBytes(arg.b, code, sizeof(double));
     return arg.r;
 }
-#ifdef SIZE_64
-#define GetRawArg	GetU64Arg
-#else /* SIZE_32 */
-#define GetRawArg	GetU32Arg
-#endif
 
 /* the size of a list cons cell in bytes */
 #define CONS_SZB	(WORD_SZB*3)
@@ -491,15 +460,9 @@ ml_val_t BuildLiteralsV2 (ml_state_t *msp, Byte_t *code, int len, int maxDepth, 
     wordSz = GetU32Arg(code+pc); pc += 4;
     maxSaved = GetU32Arg(code+pc); pc += 4;
 
-#ifdef SIZE_64
     if (wordSz != 64) {
 	Die("expected word size = 64, but found %d\n", wordSz);
     }
-#else /* SIZE_32 */
-    if (wordSz != 32) {
-	Die("expected word size = 32, but found %d\n", wordSz);
-    }
-#endif
 
     if (maxSaved > 0) {
 	saved = ML_AllocArrayData (msp, maxSaved, ML_nil);
@@ -568,17 +531,11 @@ ml_val_t BuildLiteralsV2 (ml_state_t *msp, Byte_t *code, int len, int maxDepth, 
 	  case U32_ARG:
 	    arg.uArg = (Word_t)GetU32Arg(&(code[pc]));  pc += 4;
 	    break;
-#ifdef SIZE_64
 	  case I64_ARG:
 	    arg.iArg = (Int_t)GetI64Arg(&(code[pc]));  pc += 8;
 	    break;
-#endif
 	  case INT_ARG:
-#ifdef SIZE_64
 	    arg.iArg = (Int_t)GetI64Arg(&(code[pc]));  pc += 8;
-#else /* SIZE_32 */
-	    arg.iArg = (Int_t)GetI32Arg(&(code[pc]));  pc += 4;
-#endif
 	}
 
     /* handle the operation */
@@ -593,18 +550,7 @@ ml_val_t BuildLiteralsV2 (ml_state_t *msp, Byte_t *code, int len, int maxDepth, 
 	    PUSH (INT_CtoML(arg.iArg));
 	    break;
 
-#ifdef SIZE_32
-	  case INT32:
-#ifdef DEBUG_LITERALS
-	    SayDebug("[%04d/%4d]: INT32(%" PRINT ")\n", startPC, depth, arg.iArg);
-#endif
-	    res = INT32_CtoML(msp, arg.iArg);
-	    PUSH (res);
-	    availSpace -= 2*WORD_SZB;
-	    break;
-#endif
 
-#ifdef SIZE_64
 	  case INT64:
 #ifdef DEBUG_LITERALS
 	    SayDebug("[%04d/%4d]: INT64(" PRINT ")\n", startPC, depth, arg.iArg);
@@ -613,7 +559,6 @@ ml_val_t BuildLiteralsV2 (ml_state_t *msp, Byte_t *code, int len, int maxDepth, 
 	    PUSH (res);
 	    availSpace -= 2*WORD_SZB;
 	    break;
-#endif
 
 	  case BIGINT:
 	    Die("BIGINT -- not supported yet");
@@ -784,7 +729,7 @@ ml_val_t BuildLiteralsV2 (ml_state_t *msp, Byte_t *code, int len, int maxDepth, 
 	    GC_CHECK;
 	    ML_AllocWrite (msp, 0, MAKE_DESC(arg.uArg, DTAG_raw));
 	    for (ui = 1;  ui <= arg.uArg;  ui++) {
-		ML_AllocWrite (msp, ui, (ml_val_t)GetRawArg(&(code[pc])));  pc += WORD_SZB;
+                ML_AllocWrite (msp, ui, (ml_val_t)GetU64Arg(&(code[pc])));  pc += WORD_SZB;
 	    }
 	    res = ML_Alloc (msp, arg.uArg);
 	    PUSH (res);
