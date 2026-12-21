@@ -13,7 +13,6 @@
 #
 # where NL represents end-of-line and SYMBOL is one of
 #
-#	SIZE_32		-- true for 32-bit systems
 #	SIZE_64		-- true for 64-bit systems
 #	WINDOWS		-- true for Microsoft Windows
 #	UNIX		-- true for Unix systems (including macOS and Linux)
@@ -139,35 +138,6 @@ request cml-lib
 # type-checking C programs
 #
 request ckit
-
-# pre-compile and install the ML-NLFFI Library, which is the core of
-# a new foreign function interface (where "foreign" functions are
-# "no longer foreign")
-# This library is necessary to compile and/or run programs that use
-# the new FFI.
-# This preview release currently works under X86/Linux, Sparc/Solaris,
-# PPC/MacOSX, and X86/Win32.
-#
-#
-# NOTE: currently NLFFI is not supported on 64-bit machines
-#
-if SIZE_32
-  request ml-nlffi-lib
-endif
-
-# build ML-NLFFI-Gen, a program generator tool used in conjunction with
-# the new "NLFFI" foreign function interface.  The tool generates ML
-# glue code from C source code.
-# (Requires ckit!)
-# This preview release currently works under X86/Linux, Sparc/Solaris,
-# PPC/MacOSX, and X86/Win32.
-#
-#
-# NOTE: currently NLFFI is not supported on 64-bit machines
-#
-if SIZE_32
-  request ml-nlffigen
-endif
 
 # pre-compile and install the MLRISC Tools library.
 # This library is for parsing and pretty printing SML code.

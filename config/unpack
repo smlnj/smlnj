@@ -267,9 +267,6 @@ do
       ckit)
         unpack "C-Kit" "$LIBS" ckit ckit
 	;;
-      ml-nlffi-lib|ml-nlffigen)
-        unpack "NLFFI" "$TOOLS" nlffi nlffi
-	;;
       pgraph-util)
 	unpack "CM source code" "$LIBS" pgraph pgraph
 	;;

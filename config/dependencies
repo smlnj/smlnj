@@ -9,7 +9,6 @@
 
 ml-yacc ml-ulex
 ml-burg ml-yacc ml-ulex
-ml-nlffigen ckit smlnj-lib
 nowhere mlrisc-tools
 # eXene cml cml-lib
 cml-lib cml

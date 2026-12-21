@@ -114,11 +114,6 @@ cml-lib  lib cml          cml-lib.cm   libraries/cml/src
 # C Kit:
 ckit lib ckit-lib.cm ckit-lib.cm libraries/ckit/src
 
-# NLFFI foreign function interface library
-ml-nlffi-lib lib c memory/memory.cm   tools/nlffi/lib
-ml-nlffi-lib lib c internals/c-int.cm tools/nlffi/lib
-ml-nlffi-lib lib c c.cm               tools/nlffi/lib
-
 # portable dependency graph library:
 pgraph-util lib pgraph-util.cm pgraph-util.cm libraries/pgraph
 
@@ -214,9 +209,6 @@ asdl    lib     asdl-lib.cm     asdl-lib.cm     tools/asdl/src/lib/sml
 ml-burg prog    ml-burg         -               tools/ml-burg
 ml-burg lib     mlburg-tool.cm  mlburg-tool.cm  tools/ml-burg/tool
 ml-burg lib     burg-ext.cm     burg-ext.cm     tools/ml-burg/tool
-
-# NLFFI foreign function interface generator:
-ml-nlffigen dprog ml-nlffigen - tools/nlffi/gen
 
 #nowhere        dprog nowhere - libraries/MLRISC/Tools/nowhere
 
