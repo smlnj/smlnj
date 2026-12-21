@@ -4,8 +4,7 @@
  * All rights reserved.
  *
  * Common definitions for assembly files in the SML/NJ system.
- * Note that we do not include this file in either X86.prim.asm
- * or AMD64.prim.asm; instead we use x86-syntax.h for those files.
+ * The AMD64 and ARM64 primitives use architecture-specific headers.
  */
 
 #ifndef _ASM_BASE_
