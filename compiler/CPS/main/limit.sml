@@ -47,16 +47,8 @@ structure Limit : sig
 	      (* end case *))
 	  } end
 
-  (* size of RAW64BLKOCK or FCONT in ml-value-sized words *)
-    val record64Sz = if Target.is64
-	  then fn n => n + 1
-	  else fn n => n + n + 2
-
     val seqHdrSz = 3		(* size of sequence header object *)
     val storeListSz = 2		(* size of store list entry *)
-
-  (* extra alignment for 64-bit data *)
-    val raw64Pad = if Target.is64 then 0 else 1
 
   (* path now counts instructions as well as allocations, for polling *)
     fun path kindOf clusters = let
@@ -104,7 +96,7 @@ structure Limit : sig
 			else if (sz <= Target.defaultIntSz)
 			  then error "unexpected tagged int wrap in Limit.count"
 			  else inc (1 + sz div Target.mlValueSz, e)
-		    | C.PURE(P.WRAP(P.FLOAT sz), _, _, _, e) => inc (record64Sz 1, e)
+                    | C.PURE(P.WRAP(P.FLOAT _), _, _, _, e) => inc (2, e)
 		    | C.PURE(P.NEWARRAY0, _, _, _, e) => inc (seqHdrSz + 2, e)
 		    | C.PURE(P.MAKEREF, _, _, _, e) => inc (2, e)
 		    | C.PURE(P.MKSPECIAL, _, _, _, e) => inc (2, e)
@@ -122,13 +114,10 @@ structure Limit : sig
 	  and maxPath lab = (case getInfo lab
 		 of SOME info => info
 		  | NONE => (
-		    (* Note that the heap may need to be aligned so g is
-		     * called with g(raw64Pad, bod). Be conservative.
-		     *)
 		      case kindOf lab
 		       of C.KNOWN => let
 			    val body = bodyOf lab
-			    val n = count(raw64Pad, bodyOf lab)
+                            val n = count (0, body)
 			    val info = if n > MAX_ALLOC
 				  then {kind=C.KNOWN_CHECK, alloc=n}
 				  else {kind=C.KNOWN, alloc=n}
