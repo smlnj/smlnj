@@ -7,8 +7,8 @@
  * be run after optimization, but before closure conversion.  The lowering
  * pass makes the following changes:
  *
- *	- replace conversions that involve the `IntInf.int` type with
- *	  calls to the pre-basis library code (see `system/smlnj/init`),
+ *      - replace conversions that involve the `IntInf.int` type with
+ *        calls to the pre-basis library code (see `system/smlnj/init`),
  *
  *      - replace the `round-to-negative-infinity` division operations
  *        (i.e., `div` and `mod`) with native arithmetic operations.
@@ -154,24 +154,24 @@ structure LowerCPS : sig
                           end
                         (* rotations of native words are handled by hardware *)
                         else C.PURE(p, [v1, v2], x, t, cexp e)
-		  | cexp (C.ARITH(P.TEST_INF sz, args, v, t, e)) =
-		      IntInfCnv.testInf (sz, args, v, t, cexp e)
-		  | cexp (C.ARITH(P.TEST{from, to}, args, v, t, e)) =
-		      TestCnv.test(from, to, args, v, t, cexp e)
-		  | cexp (C.ARITH(oper as P.TESTU{from, to}, args, v, t, e)) =
-		      TestCnv.testu(from, to, args, v, t, cexp e)
-		  | cexp (C.ARITH(P.IARITH{oper=P.IDIV, sz}, xl, v, t, e)) =
-		      DivCnv.expandDiv (xl, v, t, cexp e)
-		  | cexp (C.ARITH(P.IARITH{oper=P.IMOD, sz}, xl, v, t, e)) =
-		      DivCnv.expandMod (xl, v, t, cexp e)
-		  | cexp (C.ARITH(a, xl, v, t, e)) = C.ARITH(a, xl, v, t, cexp e)
-		  | cexp (C.PURE(p, xl, v, t, e)) = C.PURE(p, xl, v, t, cexp e)
-		  | cexp (C.RCC(k, s, p, xl, vtl, e)) = C.RCC(k, s, p, xl, vtl, cexp e)
-		in
-		  (fk, f, formals, tl, cexp e)
-		end
-	  in
+                  | cexp (C.ARITH(P.TEST_INF sz, args, v, t, e)) =
+                      IntInfCnv.testInf (sz, args, v, t, cexp e)
+                  | cexp (C.ARITH(P.TEST{from, to}, args, v, t, e)) =
+                      TestCnv.test(from, to, args, v, t, cexp e)
+                  | cexp (C.ARITH(oper as P.TESTU{from, to}, args, v, t, e)) =
+                      TestCnv.testu(from, to, args, v, t, cexp e)
+                  | cexp (C.ARITH(P.IARITH{oper=P.IDIV, sz}, xl, v, t, e)) =
+                      DivCnv.expandDiv (xl, v, t, cexp e)
+                  | cexp (C.ARITH(P.IARITH{oper=P.IMOD, sz}, xl, v, t, e)) =
+                      DivCnv.expandMod (xl, v, t, cexp e)
+                  | cexp (C.ARITH(a, xl, v, t, e)) = C.ARITH(a, xl, v, t, cexp e)
+                  | cexp (C.PURE(p, xl, v, t, e)) = C.PURE(p, xl, v, t, cexp e)
+                  | cexp (C.RCC(k, s, p, xl, vtl, e)) = C.RCC(k, s, p, xl, vtl, cexp e)
+                in
+                  (fk, f, formals, tl, cexp e)
+                end
+          in
             function cfun
-	  end
+          end
 
   end
