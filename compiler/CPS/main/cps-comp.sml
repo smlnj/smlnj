@@ -124,8 +124,7 @@ functor CPSCompFn (MachSpec : MACH_SPEC) : CPS_COMP = struct
           val function = check "after cpstrans" (cpstrans function)
           (* optimize CPS *)
           val function = check "after cpsopt-code" (cpsopt (function, NONE, false))
-          (* split out heap-allocated literals; litProg is the bytecode *)
-(* TODO: switch to newLiterals for all targets *)
+          (* split out heap-allocated literals; data is the bytecode *)
           val (function, data) = litsplit function
           val _ = check "after lit-split" function
           (* convert CPS to closure-passing style *)
