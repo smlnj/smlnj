@@ -50,15 +50,15 @@ structure PPCps : PPCPS =
       | value2str (LABEL v) = "(L)" ^ LV.lvarName v
       | value2str (NUM{ival, ty={sz=0, ...}}) = "(II)" ^ IntInf.toString ival
       | value2str (NUM{ival, ty={sz, tag=true}}) = concat[
-	    "(I", Int.toString sz, "t)", IntInf.toString ival
-	  ]
+            "(I", Int.toString sz, "t)", IntInf.toString ival
+          ]
       | value2str (NUM{ival, ty={sz, ...}}) = concat[
-	    "(I", Int.toString sz, ")", IntInf.toString ival
-	  ]
+            "(I", Int.toString sz, ")", IntInf.toString ival
+          ]
       | value2str (ENUM i) = "(E)" ^ Int.toString i
       | value2str (REAL{rval, ty}) = concat[
-	    "(R", Int.toString ty, ")", RealLit.toString rval
-	  ]
+            "(R", Int.toString ty, ")", RealLit.toString rval
+          ]
       | value2str (STRING s) = concat["\"", String.toString s, "\""]
       | value2str (VOID) = "(void)"
 
@@ -125,8 +125,8 @@ structure PPCps : PPCPS =
       | arithToString (P.TESTU{from, to}) = cvtParams ("testu_", from, to)
       | arithToString (P.TEST_INF i) = "test_inf_" ^ cvtParam i
       | arithToString (P.REAL_TO_INT{floor, from, to}) = concat[
-	    if floor then "floor_" else "round_", cvtParam from, "to", cvtParam to
-	  ]
+            if floor then "floor_" else "round_", cvtParam from, "to", cvtParam to
+          ]
 
     fun pureToString P.LENGTH = "length"
       | pureToString (P.PURE_ARITH{oper,kind}) = pureopToString oper ^ numkindToString kind
@@ -139,7 +139,7 @@ structure PPCps : PPCPS =
       | pureToString (P.COPY_INF i) = concat ["copy_", cvtParam i, "_inf"]
       | pureToString (P.EXTEND_INF i) =  concat ["extend_", cvtParam i, "_inf"]
       | pureToString (P.INT_TO_REAL{from, to}) =
-	  concat ["int", cvtParam from, "_to_real", cvtParam to]
+          concat ["int", cvtParam from, "_to_real", cvtParam to]
       | pureToString (P.BITS_TO_REAL sz) = "bits_to_real" ^ cvtParam sz
       | pureToString (P.REAL_TO_BITS sz) = concat ["real", cvtParam sz, "_to_bits"]
       | pureToString P.SUBSCRIPTV = "subscriptv"
@@ -160,24 +160,24 @@ structure PPCps : PPCPS =
       | pureToString (P.RAWRECORD rk) = "rawrecord_"^getOpt(Option.map rkToString rk, "notag")
 
     and rkToString rk = (case rk
-	   of RK_VECTOR => "RK_VECTOR"
-	    | RK_RECORD => "RK_RECORD"
-	    | RK_ESCAPE => "RK_ESCAPE"
-	    | RK_CONT => "RK_CONT"
-	    | RK_FCONT => "RK_FCONT"
-	    | RK_KNOWN => "RK_KNOWN"
+           of RK_VECTOR => "RK_VECTOR"
+            | RK_RECORD => "RK_RECORD"
+            | RK_ESCAPE => "RK_ESCAPE"
+            | RK_CONT => "RK_CONT"
+            | RK_FCONT => "RK_FCONT"
+            | RK_KNOWN => "RK_KNOWN"
             | RK_MIXED{ptrLen,rawLen} =>
                 concat["RK_MIXED<", Int.toString ptrLen, ":", Int.toString rawLen, ">"]
-	    | RK_RAWBLOCK => "RK_RAWBLOCK"
-	  (* end case *))
+            | RK_RAWBLOCK => "RK_RAWBLOCK"
+          (* end case *))
 
     fun vpathToString (v, p) = let
-	  fun toList (OFFp 0) = []
-	    | toList (OFFp n) = ["+", Int.toString n] (* assumes n > 0 *)
-	    | toList (SELp(i, p)) = "." :: Int.toString i :: toList p
-	  in
-	    String.concat(value2str v :: toList p)
-	  end
+          fun toList (OFFp 0) = []
+            | toList (OFFp n) = ["+", Int.toString n] (* assumes n > 0 *)
+            | toList (SELp(i, p)) = "." :: Int.toString i :: toList p
+          in
+            String.concat(value2str v :: toList p)
+          end
 
     fun fkToString CONT = "std_cont"
       | fkToString KNOWN = "known"
@@ -189,121 +189,121 @@ structure PPCps : PPCPS =
       | fkToString NO_INLINE_INTO = "no_inline_into"
 
     fun show0 say = let
-	  fun sayc (#"\n") = say "\\n"
-	    | sayc c = say(String.str c)
+          fun sayc (#"\n") = say "\\n"
+            | sayc c = say(String.str c)
 
-	  fun sayv v = say(value2str v)
+          fun sayv v = say(value2str v)
 
-	  fun sayvlist [v] = sayv v
-	    | sayvlist nil = ()
-	    | sayvlist (v::vl) = (sayv v; say ","; sayvlist vl)
+          fun sayvlist [v] = sayv v
+            | sayvlist nil = ()
+            | sayvlist (v::vl) = (sayv v; say ","; sayvlist vl)
 
-	  fun sayrk (RK_RECORD, n) = ()
-	    | sayrk (RK_VECTOR, n) = ()
-	    | sayrk (k, n) = (say (rkToString k); say " "; say (Int.toString n); say ",")
+          fun sayrk (RK_RECORD, n) = ()
+            | sayrk (RK_VECTOR, n) = ()
+            | sayrk (k, n) = (say (rkToString k); say " "; say (Int.toString n); say ",")
 
-	  fun sayparam ([v],[ct]) = (sayv v; sayt ct)
-	    | sayparam (nil,nil) = ()
-	    | sayparam (v::vl,ct::cl) = (sayv v; sayt ct; say ","; sayparam(vl,cl))
-	    | sayparam _ = ErrorMsg.impossible "sayparam in ppcps.sml"
+          fun sayparam ([v],[ct]) = (sayv v; sayt ct)
+            | sayparam (nil,nil) = ()
+            | sayparam (v::vl,ct::cl) = (sayv v; sayt ct; say ","; sayparam(vl,cl))
+            | sayparam _ = ErrorMsg.impossible "sayparam in ppcps.sml"
 
-	  fun sayvp (v,path) = say(vpathToString(v, path))
-	  fun saylist f [x] = f x | saylist f nil = ()
-	    | saylist f (x::r) = (f x; say ","; saylist f r)
-	  fun indent n = let
-		fun space 0 = () | space k = (say " "; space(k-1))
-		fun nl() = say "\n"
-		fun f (RECORD(k,vl,v,c)) = (
-			space n;
-			case k of RK_VECTOR => say "#{" | _ => say "{";
-			sayrk(k,length vl);
-			saylist sayvp vl; say "} -> ";
-			sayv(VAR v);
-			nl(); f c)
-		  | f (SELECT(i,v,w,t,c)) = (
-			space n; sayv v; say "."; say(Int.toString i); say " -> ";
-			 sayv(VAR w); sayt(t); nl(); f c)
-		  | f (OFFSET(i,v,w,c)) = (
-			space n; sayv v; say "+"; say(Int.toString i); say " -> ";
-			sayv(VAR w); nl(); f c)
+          fun sayvp (v,path) = say(vpathToString(v, path))
+          fun saylist f [x] = f x | saylist f nil = ()
+            | saylist f (x::r) = (f x; say ","; saylist f r)
+          fun indent n = let
+                fun space 0 = () | space k = (say " "; space(k-1))
+                fun nl() = say "\n"
+                fun f (RECORD(k,vl,v,c)) = (
+                        space n;
+                        case k of RK_VECTOR => say "#{" | _ => say "{";
+                        sayrk(k,length vl);
+                        saylist sayvp vl; say "} -> ";
+                        sayv(VAR v);
+                        nl(); f c)
+                  | f (SELECT(i,v,w,t,c)) = (
+                        space n; sayv v; say "."; say(Int.toString i); say " -> ";
+                         sayv(VAR w); sayt(t); nl(); f c)
+                  | f (OFFSET(i,v,w,c)) = (
+                        space n; sayv v; say "+"; say(Int.toString i); say " -> ";
+                        sayv(VAR w); nl(); f c)
                   | f (APP(l,w,vl)) = (
                         space n; sayv w; say "("; sayvlist vl; say ") ";
                         say "["; sayv (VAR l); say "]\n")
-		  | f (FIX(bl,c)) = let
-			fun g (_,v,wl,cl,d) = (
-				space n; sayv(VAR v); say "(";
-				sayparam (map VAR wl,cl);
-				say ") =\n";
-				indent (n+3) d)
-			in
-			  app g bl; f c
-			end
-		  | f (SWITCH(v,c,cl)) = let
-			fun g (i,c::cl) = (
-			      space(n+1); say(Int.toString(i:int));
-			      say " =>\n"; indent (n+3) c; g(i+1,cl))
-			  | g (_,nil) = ()
-			in
-			  space n; say "case "; sayv v; say "  [";
-			  say(LV.prLvar c);
-			  say "] of\n";
-			  g(0,cl)
-			end
-		  | f (LOOKER(i,vl,w,t,e)) = (
-			space n; say(lookerToString i); say "("; sayvlist vl;
-			say ") -> "; sayv(VAR w); sayt(t); nl(); f e)
-		  | f (ARITH(i,vl,w,t,e)) = (
-			space n; say(arithToString i); say "("; sayvlist vl;
-			say ") -> "; sayv(VAR w); sayt(t); nl(); f e)
-		  | f (PURE(i,vl,w,t,e)) = (
-			space n; say(pureToString i); say "("; sayvlist vl;
-			say ") -> "; sayv(VAR w); sayt(t); nl(); f e)
+                  | f (FIX(bl,c)) = let
+                        fun g (_,v,wl,cl,d) = (
+                                space n; sayv(VAR v); say "(";
+                                sayparam (map VAR wl,cl);
+                                say ") =\n";
+                                indent (n+3) d)
+                        in
+                          app g bl; f c
+                        end
+                  | f (SWITCH(v,c,cl)) = let
+                        fun g (i,c::cl) = (
+                              space(n+1); say(Int.toString(i:int));
+                              say " =>\n"; indent (n+3) c; g(i+1,cl))
+                          | g (_,nil) = ()
+                        in
+                          space n; say "case "; sayv v; say "  [";
+                          say(LV.prLvar c);
+                          say "] of\n";
+                          g(0,cl)
+                        end
+                  | f (LOOKER(i,vl,w,t,e)) = (
+                        space n; say(lookerToString i); say "("; sayvlist vl;
+                        say ") -> "; sayv(VAR w); sayt(t); nl(); f e)
+                  | f (ARITH(i,vl,w,t,e)) = (
+                        space n; say(arithToString i); say "("; sayvlist vl;
+                        say ") -> "; sayv(VAR w); sayt(t); nl(); f e)
+                  | f (PURE(i,vl,w,t,e)) = (
+                        space n; say(pureToString i); say "("; sayvlist vl;
+                        say ") -> "; sayv(VAR w); sayt(t); nl(); f e)
                   | f (SETTER(i,vl,l,e)) = (
-			space n; say(setterToString i); say "("; sayvlist vl;
+                        space n; say(setterToString i); say "("; sayvlist vl;
                         say ")"; say "["; sayv(VAR l); say "]"; nl(); f e)
-		  | f (BRANCH(i,vl,c,e1,e2)) = (
-			space n; say "if "; say(branchToString i);
-			say "("; sayvlist vl; say ") [";
-			sayv(VAR c); say "] then\n";
-			indent (n+3) e1;
-			space n; say "else\n";
-			indent (n+3) e2)
-		  | f (RCC(k,l,p,vl,wtl,e)) = (
-			space n;
-			if k then say "reentrant " else ();
-			if l = "" then () else (say l; say " ");
-			say "rcc("; say(CTypes.protoToString p); say"; "; sayvlist vl; say ") -> ";
-			app (fn (w, t) => (sayv (VAR w); sayt(t))) wtl;
-			nl(); f e)
-		in
-		  f
-		end
-	  in
-	    indent
-	  end (* show0 *)
+                  | f (BRANCH(i,vl,c,e1,e2)) = (
+                        space n; say "if "; say(branchToString i);
+                        say "("; sayvlist vl; say ") [";
+                        sayv(VAR c); say "] then\n";
+                        indent (n+3) e1;
+                        space n; say "else\n";
+                        indent (n+3) e2)
+                  | f (RCC(k,l,p,vl,wtl,e)) = (
+                        space n;
+                        if k then say "reentrant " else ();
+                        if l = "" then () else (say l; say " ");
+                        say "rcc("; say(CTypes.protoToString p); say"; "; sayvlist vl; say ") -> ";
+                        app (fn (w, t) => (sayv (VAR w); sayt(t))) wtl;
+                        nl(); f e)
+                in
+                  f
+                end
+          in
+            indent
+          end (* show0 *)
 
     fun printcps ((fk,f,vl,cl,e),m) = let
-	  fun ptv(v,t) = (say(LV.lvarName v); say " type ===>>>";
-			  say(LtyBasic.lt_print t); say "\n")
-	  val _ = if (!Control.CG.debugRep)
-		  then (say "************************************************\n";
-			LV.Tbl.appi ptv m;
-			say "************************************************\n")
-		  else ()
-	  fun sayv(v) = say(LV.lvarName v)
-	  fun sayparam ([v],[ct]) = (sayv v; sayt ct)
-	    | sayparam (nil,nil) = ()
-	    | sayparam (v::vl,ct::cl) = (sayv v; sayt ct; say ","; sayparam(vl,cl))
-	    | sayparam _ = ErrorMsg.impossible "sayparam in ppcps.sml 3435"
-	  in
+          fun ptv(v,t) = (say(LV.lvarName v); say " type ===>>>";
+                          say(LtyBasic.lt_print t); say "\n")
+          val _ = if (!Control.CG.debugRep)
+                  then (say "************************************************\n";
+                        LV.Tbl.appi ptv m;
+                        say "************************************************\n")
+                  else ()
+          fun sayv(v) = say(LV.lvarName v)
+          fun sayparam ([v],[ct]) = (sayv v; sayt ct)
+            | sayparam (nil,nil) = ()
+            | sayparam (v::vl,ct::cl) = (sayv v; sayt ct; say ","; sayparam(vl,cl))
+            | sayparam _ = ErrorMsg.impossible "sayparam in ppcps.sml 3435"
+          in
             say (fkToString fk); say " ";
-	    say(LV.lvarName f); say "("; sayparam(vl,cl); say ") =\n";
-	    show0 say 3 e
-	  end
+            say(LV.lvarName f); say "("; sayparam(vl,cl); say ") =\n";
+            show0 say 3 e
+          end
 
     exception NULLTABLE
     val nulltable : Lty.lty LV.Tbl.hash_table =
-	  LV.Tbl.mkTable(8, NULLTABLE)
+          LV.Tbl.mkTable(8, NULLTABLE)
 
     fun printcps0 f = printcps(f,nulltable)
 

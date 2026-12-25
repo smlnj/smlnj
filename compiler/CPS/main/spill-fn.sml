@@ -248,26 +248,26 @@ functor SpillFn (MachSpec : MACH_SPEC) : SPILL =
 
       fun markPure (p, w) = (case p
             (* these pure operators actually allocate storage! *)
-	     of P.WRAP(P.INT sz) => if (sz <= Target.defaultIntSz) then () else markrec(w, 0)
-	      | (P.WRAP(P.FLOAT _) | P.NEWARRAY0 | P.MAKEREF | P.MKSPECIAL | P.RAWRECORD _) =>
-		  markrec(w, 0)
+             of P.WRAP(P.INT sz) => if (sz <= Target.defaultIntSz) then () else markrec(w, 0)
+              | (P.WRAP(P.FLOAT _) | P.NEWARRAY0 | P.MAKEREF | P.MKSPECIAL | P.RAWRECORD _) =>
+                  markrec(w, 0)
               | _ => ()
-	    (* end case *))
+            (* end case *))
 
       fun markfp e = (case e
-	   of CPS.APP _               => ()
-	    | CPS.SWITCH(_,_,es)      => app markfp es
-	    | CPS.SELECT(_,_,w,t,e)   => (fp(w,t); markfp e)
-	    | CPS.RECORD(_,vl,w,e)    => (recUses vl; markrec(w, 0); markfp e)
-	    | CPS.OFFSET(_,_,_,e)     => markfp e
+           of CPS.APP _               => ()
+            | CPS.SWITCH(_,_,es)      => app markfp es
+            | CPS.SELECT(_,_,w,t,e)   => (fp(w,t); markfp e)
+            | CPS.RECORD(_,vl,w,e)    => (recUses vl; markrec(w, 0); markfp e)
+            | CPS.OFFSET(_,_,_,e)     => markfp e
             | CPS.SETTER(_,_,_,e)     => markfp e
-	    | CPS.LOOKER(_,_,w,t,e)   => (fp(w,t); markfp e)
-	    | CPS.ARITH(_,_,w,t,e)    => (fp(w,t); markfp e)
-	    | CPS.PURE(p,_,w,t,e)     => (markPure(p,w); fp(w,t); markfp e)
-	    | CPS.RCC(_,_,_,_,wtl,e)  => (app fp wtl; markfp e)
-	    | CPS.BRANCH(_,_,_,e1,e2) => (markfp e1; markfp e2)
-	    | CPS.FIX _ => error "FIX in Spill.markfp"
-	  (* end case *))
+            | CPS.LOOKER(_,_,w,t,e)   => (fp(w,t); markfp e)
+            | CPS.ARITH(_,_,w,t,e)    => (fp(w,t); markfp e)
+            | CPS.PURE(p,_,w,t,e)     => (markPure(p,w); fp(w,t); markfp e)
+            | CPS.RCC(_,_,_,_,wtl,e)  => (app fp wtl; markfp e)
+            | CPS.BRANCH(_,_,_,e1,e2) => (markfp e1; markfp e2)
+            | CPS.FIX _ => error "FIX in Spill.markfp"
+          (* end case *))
 
       val () = ListPair.app fp (args, argTypes) (* mark function parameters *)
       val () = markfp body                      (* mark function body *)

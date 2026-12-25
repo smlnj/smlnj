@@ -98,11 +98,11 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
     fun selectFL (i,u,x,ct,ce) = SELECT(i,u,x,ct,ce)
 
     fun selectNM (i,u,x,ct,ce) = (case ct
-	   of FLTt sz => mkfn(fn v => SELECT(i, u, v, CU.BOGt, unwrapFlt(sz, VAR v, x, ce)))
-	    | NUMt{sz, tag=false} =>
-		mkfn(fn v => SELECT(i, u, v, CU.BOGt, unwrapInt(sz, VAR v, x, ce)))
-	    | _ => SELECT(i, u, x, ct, ce)
-	  (* end case *))
+           of FLTt sz => mkfn(fn v => SELECT(i, u, v, CU.BOGt, unwrapFlt(sz, VAR v, x, ce)))
+            | NUMt{sz, tag=false} =>
+                mkfn(fn v => SELECT(i, u, v, CU.BOGt, unwrapInt(sz, VAR v, x, ce)))
+            | _ => SELECT(i, u, x, ct, ce)
+          (* end case *))
 
     fun recordFL (ul,_,w,ce) =
         RECORD(RK_RAWBLOCK, map (fn u => (u,OFFp 0)) ul, w, ce)
@@ -110,13 +110,13 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
     fun recordNM (ul, ts, w, ce) = let
         fun g (FLTt sz::r,u::z,l,h) =
               mkfn(fn v => g(r, z, (VAR v,OFFp 0)::l, fn ce => h(wrapFlt(sz, u, v, ce))))
-	  | g (NUMt{sz, tag=false}::r,u::z,l,h) =
+          | g (NUMt{sz, tag=false}::r,u::z,l,h) =
               mkfn(fn v => g(r, z, (VAR v,OFFp 0)::l, fn ce => h(wrapInt(sz, u, v, ce))))
-	  | g (NUMt{tag=false, sz} ::_, _, _, _) =
+          | g (NUMt{tag=false, sz} ::_, _, _, _) =
               raise Fail "boxed NUMt with unsupported access"
-	  | g (_::r,u::z,l,h) = g(r, z, (u,OFFp0)::l, h)
-	  | g ([],[],l,h) = (rev l, h)
-	  | g _ = bug "unexpected in recordNM in convert"
+          | g (_::r,u::z,l,h) = g(r, z, (u,OFFp0)::l, h)
+          | g ([],[],l,h) = (rev l, h)
+          | g _ = bug "unexpected in recordNM in convert"
         val (nul,header) = g (ts, ul, [], fn x => x)
         in
           header(RECORD(RK_RECORD,nul,w,ce))
@@ -630,10 +630,10 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
                   newname (v, lpvar a); loop(e,c))
                 | F.PRIMOP ((_, FP.PRIM(CP.RAW_CCALL(SOME i)), lt, ts), f::a::_::_, v, e) => let
                   val { c_proto, ml_args, ml_res_opt, reentrant } = i
-                  fun cty CP.CCR64 = FLTt 64		(* REAL32: FIXME *)
-                    | cty CP.CCI32 = boxIntTy 32	(* 64BIT: FIXME *)
+                  fun cty CP.CCR64 = FLTt 64            (* REAL32: FIXME *)
+                    | cty CP.CCI32 = boxIntTy 32        (* 64BIT: FIXME *)
                     | cty CP.CCML = CU.BOGt
-                    | cty CP.CCI64 = CU.BOGt	(* 64BIT: FIXME *)
+                    | cty CP.CCI64 = CU.BOGt    (* 64BIT: FIXME *)
                   val a' = lpvar a
                   fun rcc args = let
                       val al = map VAR args
@@ -724,16 +724,16 @@ functor ConvertFn (MachSpec : MACH_SPEC) : CONVERT =
               (* end case *)
             end
 
-	(* processing the top-level fundec *)
-	val (fk, f, vts, be) = fdec
-	val k = mkv()    (* top-level return continuation *)
+        (* processing the top-level fundec *)
+        val (fk, f, vts, be) = fdec
+        val k = mkv()    (* top-level return continuation *)
         val resTys = res_ctys f
         val kontTy = CNTt resTys
         val kont = makmc (fn vs => mkAPP(VAR k, vs), res_ctys f)
-	val body = loop' M.empty (be, kont)
+        val body = loop' M.empty (be, kont)
 
-	val vl = k::(map #1 vts)
-	val cl = kontTy::(map (CU.ctype o #2) vts)
+        val vl = k::(map #1 vts)
+        val cl = kontTy::(map (CU.ctype o #2) vts)
         in
           (ESCAPE, f, vl, cl, bogus_header body)
         end (* function convert *)

@@ -18,28 +18,28 @@ fun bug s = ErrorMsg.impossible ("Uncurry: " ^ s)
 
 fun freein v =
   let fun try(VAR w) = v=w
-	| try(LABEL w) = v=w
-	| try _ = false
+        | try(LABEL w) = v=w
+        | try _ = false
 
       fun any(w :: rest) = try w orelse any rest
-	| any nil = false
+        | any nil = false
 
       fun any1((w,_)::rest) = try w orelse any1 rest
-	| any1 nil = false
+        | any1 nil = false
 
       val rec g =
          fn APP(_,f,args) => try f orelse any args
-	  | SWITCH(v,c,l) => try v orelse List.exists g l
-	  | RECORD(_,l,w,ce) => any1 l orelse g ce
-	  | SELECT(_,v,w,_,ce) => try v orelse g ce
-	  | OFFSET(_,v,w,ce) => try v orelse g ce
+          | SWITCH(v,c,l) => try v orelse List.exists g l
+          | RECORD(_,l,w,ce) => any1 l orelse g ce
+          | SELECT(_,v,w,_,ce) => try v orelse g ce
+          | OFFSET(_,v,w,ce) => try v orelse g ce
           | (SETTER(_,vl,_,e) |
-	     LOOKER(_,vl,_,_,e) |
-	     ARITH(_,vl,_,_,e) |
-	     PURE(_,vl,_,_,e) |
-	     RCC(_,_,_,vl,_,e)) => any vl orelse g e
-	  | BRANCH(_,vl,c,e1,e2) => any vl orelse g e1 orelse g e2
-	  | FIX(fl, e) => List.exists (g o #5) fl  orelse  g e
+             LOOKER(_,vl,_,_,e) |
+             ARITH(_,vl,_,_,e) |
+             PURE(_,vl,_,_,e) |
+             RCC(_,_,_,vl,_,e)) => any vl orelse g e
+          | BRANCH(_,vl,c,e1,e2) => any vl orelse g e1 orelse g e2
+          | FIX(fl, e) => List.exists (g o #5) fl  orelse  g e
    in g
   end
 
@@ -87,32 +87,32 @@ val rec reduce =
     | SETTER(i,vl,l,e) => SETTER(i, vl, l, reduce e)
     | FIX(l,e) =>
        let fun uncurry(fd as (CONT,_,_,_,_)) = [reduce_body(fd)]
-	     | uncurry(fd as
-		       (fk,f,k::vl,ct::cl,body as FIX([(gk,g,ul,cl',body2)],
+             | uncurry(fd as
+                       (fk,f,k::vl,ct::cl,body as FIX([(gk,g,ul,cl',body2)],
                                                       APP(_,VAR c,[VAR g'])))) =
                 if k=c andalso g=g' (* andalso userfun(g) *)
                    andalso  not (freein k body2)
-		   andalso not (freein g body2)   (* g not recursive *)
-   		   andalso checklimit(cl@cl')
-   		   then let val ul' = map copyLvar ul
-			    and vl' = map copyLvar vl
-			    val k'= copyLvar k
-			    and g'= copyLvar g
-			    val f' = LV.mkLvar()
-			in click "u";
-			    (NO_INLINE_INTO,f,k'::vl',ct::cl,
+                   andalso not (freein g body2)   (* g not recursive *)
+                   andalso checklimit(cl@cl')
+                   then let val ul' = map copyLvar ul
+                            and vl' = map copyLvar vl
+                            val k'= copyLvar k
+                            and g'= copyLvar g
+                            val f' = LV.mkLvar()
+                        in click "u";
+                            (NO_INLINE_INTO,f,k'::vl',ct::cl,
                              FIX([(gk,g',ul',cl',mkAPP(VAR f',
                                                        map VAR (ul' @ vl')))],
                                  mkAPP(VAR(k'),[VAR g'])))
-			    ::uncurry(fk,f',ul@vl,cl'@cl,body2)
-			end
+                            ::uncurry(fk,f',ul@vl,cl'@cl,body2)
+                        end
                      else [reduce_body(fd)]
-   	     | uncurry fd = [reduce_body(fd)]
+             | uncurry fd = [reduce_body(fd)]
 
-	   and reduce_body (fk,f,vl,cl,e) = (fk,f,vl,cl,reduce e)
+           and reduce_body (fk,f,vl,cl,e) = (fk,f,vl,cl,reduce e)
 
         in FIX(foldr (fn (fd,r) => (uncurry fd) @ r) [] l,
-	       reduce e)
+               reduce e)
        end
 
  in debugprint "Uncurry: ";
@@ -122,5 +122,3 @@ end
 
 end (* toplevel local *)
 end (* functor Uncurry *)
-
-

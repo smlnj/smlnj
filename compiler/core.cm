@@ -247,9 +247,6 @@ CPS/clos/staticprof.sml
 CPS/clos/unrebind.sml
 CPS/convert/convert.sml
 CPS/convert/cpstrans-fn.sml
-(*
-CPS/convert/cpstrans.sml (* original version *)
-*)
 CPS/convert/switch.sml
 CPS/cps/cps.sig
 CPS/cps/cps.sml
@@ -276,7 +273,7 @@ CPS/main/dump-cluster-graph.sml
 CPS/main/feedback.sml
 CPS/main/limit.sml
 CPS/main/literal-bytecode.sml
-CPS/main/literals-v3.sml
+CPS/main/literals.sml
 CPS/main/normalize-cluster.sml
 CPS/main/spill-fn.sml
 CPS/new-clos/clcontrol.sml
