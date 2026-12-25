@@ -36,26 +36,26 @@ structure CPSUtil : sig
 
     local
       fun ioper P.GT  = P.LTE
-	| ioper P.LTE = P.GT
-	| ioper P.LT  = P.GTE
-	| ioper P.GTE = P.LT
-	| ioper P.EQL = P.NEQ
-	| ioper P.NEQ = P.EQL
+        | ioper P.LTE = P.GT
+        | ioper P.LT  = P.GTE
+        | ioper P.GTE = P.LT
+        | ioper P.EQL = P.NEQ
+        | ioper P.NEQ = P.EQL
 
       fun foper P.F_EQ  = P.F_ULG
-	| foper P.F_ULG = P.F_EQ
-	| foper P.F_GT  = P.F_ULE
-	| foper P.F_GE  = P.F_ULT
-	| foper P.F_LT  = P.F_UGE
-	| foper P.F_LE  = P.F_UGT
-	| foper P.F_LG  = P.F_UE
-	| foper P.F_LEG = P.F_UN
-	| foper P.F_UGT = P.F_LE
-	| foper P.F_UGE = P.F_LT
-	| foper P.F_ULT = P.F_GE
-	| foper P.F_ULE = P.F_GT
-	| foper P.F_UE  = P.F_LG
-	| foper P.F_UN  = P.F_LEG
+        | foper P.F_ULG = P.F_EQ
+        | foper P.F_GT  = P.F_ULE
+        | foper P.F_GE  = P.F_ULT
+        | foper P.F_LT  = P.F_UGE
+        | foper P.F_LE  = P.F_UGT
+        | foper P.F_LG  = P.F_UE
+        | foper P.F_LEG = P.F_UN
+        | foper P.F_UGT = P.F_LE
+        | foper P.F_UGE = P.F_LT
+        | foper P.F_ULT = P.F_GE
+        | foper P.F_ULE = P.F_GT
+        | foper P.F_UE  = P.F_LG
+        | foper P.F_UN  = P.F_LEG
     in
     fun opp (P.CMP{oper, kind}) = P.CMP{oper=ioper oper, kind=kind}
       | opp (P.FCMP{oper, size}) = P.FCMP{oper=foper oper, size=size}
@@ -69,21 +69,21 @@ structure CPSUtil : sig
     end (* local *)
 
     fun hasRCC cexp = (case cexp
-	   of CPS.RCC _ => true
-	    | CPS.RECORD(_, _, _, e) => hasRCC e
-	    | CPS.SELECT(_, _, _, _, e) => hasRCC e
-	    | CPS.OFFSET(_, _, _, e) => hasRCC e
-	    | CPS.APP _ => false
-	    | CPS.FIX(fl, e) =>
-		hasRCC e
-		orelse List.exists (fn (_, _, _, _, e) => hasRCC e) fl
-	    | CPS.SWITCH(_, _, ce) => List.exists hasRCC ce
-	    | CPS.BRANCH(_, _, _, c1, c2) => hasRCC c1 orelse hasRCC c2
+           of CPS.RCC _ => true
+            | CPS.RECORD(_, _, _, e) => hasRCC e
+            | CPS.SELECT(_, _, _, _, e) => hasRCC e
+            | CPS.OFFSET(_, _, _, e) => hasRCC e
+            | CPS.APP _ => false
+            | CPS.FIX(fl, e) =>
+                hasRCC e
+                orelse List.exists (fn (_, _, _, _, e) => hasRCC e) fl
+            | CPS.SWITCH(_, _, ce) => List.exists hasRCC ce
+            | CPS.BRANCH(_, _, _, c1, c2) => hasRCC c1 orelse hasRCC c2
             | CPS.SETTER(_, _, _, e) => hasRCC e
-	    | CPS.LOOKER(_, _, _, _, e) => hasRCC e
-	    | CPS.ARITH(_, _, _, _, e) => hasRCC e
-	    | CPS.PURE(_, _, _, _, e) => hasRCC e
-	  (* end case *))
+            | CPS.LOOKER(_, _, _, _, e) => hasRCC e
+            | CPS.ARITH(_, _, _, _, e) => hasRCC e
+            | CPS.PURE(_, _, _, _, e) => hasRCC e
+          (* end case *))
 
     fun sizeOfTy (CPS.FLTt sz) = sz
       | sizeOfTy (CPS.NUMt{tag=false, sz}) = sz
@@ -116,15 +116,15 @@ structure CPSUtil : sig
 
     fun combinepaths (p, CPS.OFFp 0) = p
       | combinepaths (p, q) = let
-	  fun comb (CPS.OFFp 0) = q
-	    | comb (CPS.OFFp i) = (case q
-		 of (CPS.OFFp j) => CPS.OFFp(i+j)
-		  | (CPS.SELp(j,p)) => CPS.SELp(i+j,p)
-		(* end case *))
-	    | comb (CPS.SELp(i, p)) = CPS.SELp(i, comb p)
-	  in
-	    comb p
-	  end
+          fun comb (CPS.OFFp 0) = q
+            | comb (CPS.OFFp i) = (case q
+                 of (CPS.OFFp j) => CPS.OFFp(i+j)
+                  | (CPS.SELp(j,p)) => CPS.SELp(i+j,p)
+                (* end case *))
+            | comb (CPS.SELp(i, p)) = CPS.SELp(i, comb p)
+          in
+            comb p
+          end
 
     fun lenp (CPS.OFFp _) = 0
       | lenp (CPS.SELp(_,p)) = 1 + lenp p
@@ -147,38 +147,38 @@ structure CPSUtil : sig
 
     fun rtyc (f, []) = CPS.ENUMt        (* "()" *)
       | rtyc (f, ts) = let
-	  fun loop (a::r, b, len) =
-		if f a then loop(r, b, len+1) else loop(r, false, len+1)
-	    | loop ([], b, len) = if b then CPS.fPtrTy len else CPS.rPtrTy len
-	  in
-	    loop(ts, true, 0)
-	  end
+          fun loop (a::r, b, len) =
+                if f a then loop(r, b, len+1) else loop(r, false, len+1)
+            | loop ([], b, len) = if b then CPS.fPtrTy len else CPS.rPtrTy len
+          in
+            loop(ts, true, 0)
+          end
 
     fun ctyc tc = LD.tcw_prim (tc,
-	  fn pt => (case PT.numSize pt
-	       of SOME 0 => BOGt
-		| SOME sz => CPS.NUMt{sz = sz, tag = (sz <= Target.defaultIntSz)}
-		| NONE => (case PT.realSize pt
-		     of SOME sz => CPS.FLTt sz
-		      | NONE =>
-			  if PT.pt_eq(pt, PT.ptc_enum)
-			    then CPS.ENUMt
-			    else BOGt
-		    (* end case *))
-	      (* end case *)),
-	  fn tc => LD.tcw_tuple (tc,
-	      fn ts => rtyc(tcflt, ts),
-	      fn tc => if LD.tcp_arrow tc
+          fn pt => (case PT.numSize pt
+               of SOME 0 => BOGt
+                | SOME sz => CPS.NUMt{sz = sz, tag = (sz <= Target.defaultIntSz)}
+                | NONE => (case PT.realSize pt
+                     of SOME sz => CPS.FLTt sz
+                      | NONE =>
+                          if PT.pt_eq(pt, PT.ptc_enum)
+                            then CPS.ENUMt
+                            else BOGt
+                    (* end case *))
+              (* end case *)),
+          fn tc => LD.tcw_tuple (tc,
+              fn ts => rtyc(tcflt, ts),
+              fn tc => if LD.tcp_arrow tc
                   then CPS.FUNt
                   else LD.tcw_cont(tc,
                     fn tcs => CPS.CNTt(List.map ctyc tcs),
                     fn _ => BOGt)))
 
     fun ctype lt =
-	  LD.ltw_tyc(lt, fn tc => ctyc tc,
-	      fn lt =>
-		LD.ltw_str(lt, fn lts => rtyc(fn _ => false, lts),
-		    fn lt => if LD.ltp_fct lt
+          LD.ltw_tyc(lt, fn tc => ctyc tc,
+              fn lt =>
+                LD.ltw_str(lt, fn lts => rtyc(fn _ => false, lts),
+                    fn lt => if LD.ltp_fct lt
                         then CPS.FUNt
                         else LD.ltw_cont(lt,
                             fn lts => CPS.CNTt(List.map ctype lts),

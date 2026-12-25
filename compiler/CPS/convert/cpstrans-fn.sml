@@ -205,19 +205,19 @@ functor CPSTransFn (MS : MACH_SPEC) : sig
     (* the main function: rewrite a CPS function *)
     fun translate func = let
           (* variable substitution table *)
-	  val substM : C.value LV.Tbl.hash_table = LV.Tbl.mkTable(32, Fail "subst map")
-	  val addvl = LV.Tbl.insert substM
+          val substM : C.value LV.Tbl.hash_table = LV.Tbl.mkTable(32, Fail "subst map")
+          val addvl = LV.Tbl.insert substM
           val findvl = LV.Tbl.find substM
-	  fun mapvl x = (case findvl x of SOME v => v | _ => C.VAR x)
+          fun mapvl x = (case findvl x of SOME v => v | _ => C.VAR x)
           (* variable to type hash*)
-	  val ctyM : C.cty LV.Tbl.hash_table = LV.Tbl.mkTable(32, Fail "CType map")
-	  val addty = LV.Tbl.insert ctyM
-	  val getty = LV.Tbl.lookup ctyM
+          val ctyM : C.cty LV.Tbl.hash_table = LV.Tbl.mkTable(32, Fail "CType map")
+          val addty = LV.Tbl.insert ctyM
+          val getty = LV.Tbl.lookup ctyM
           val findty = LV.Tbl.find ctyM
-	  fun grabty (C.VAR x) = (case findty x of SOME t => t | _ => C.ptrTy)
-	    | grabty (C.NUM{ty, ...}) = C.NUMt ty
-	    | grabty (C.REAL{ty, ...}) = C.FLTt ty
-	    | grabty _ = C.ptrTy
+          fun grabty (C.VAR x) = (case findty x of SOME t => t | _ => C.ptrTy)
+            | grabty (C.NUM{ty, ...}) = C.NUMt ty
+            | grabty (C.REAL{ty, ...}) = C.FLTt ty
+            | grabty _ = C.ptrTy
           (* if a parameter-type list has continuation types, then we may need to
            * change them to reflect changes in their calling conventions.
            *)
@@ -248,103 +248,103 @@ functor CPSTransFn (MS : MACH_SPEC) : sig
                     List.map rewrite tys
                   end
                 else tys
-	  fun rewrite ce = (case ce
-		 of C.RECORD(k, vl, w, ce) => C.RECORD(k, map rectrans vl, w, rewrite ce)
-		  | C.SELECT(i, v, w, t, ce) => let
-		      val _ = addty(w, t)
-		      val v' = vtrans v
-		      val ce' = rewrite ce
-		      in
-			C.SELECT(i, v', w, getty w, ce')
-		      end
-		  | C.OFFSET(i, v, w, ce) => C.OFFSET(i, vtrans v, w, rewrite ce)
+          fun rewrite ce = (case ce
+                 of C.RECORD(k, vl, w, ce) => C.RECORD(k, map rectrans vl, w, rewrite ce)
+                  | C.SELECT(i, v, w, t, ce) => let
+                      val _ = addty(w, t)
+                      val v' = vtrans v
+                      val ce' = rewrite ce
+                      in
+                        C.SELECT(i, v', w, getty w, ce')
+                      end
+                  | C.OFFSET(i, v, w, ce) => C.OFFSET(i, vtrans v, w, rewrite ce)
                   | C.APP(lab, v, vl) => let
                       val (nvl, hdr) = mkArgs (List.map vtrans vl, List.map grabty vl)
                       in
                         hdr (C.APP(lab, vtrans v, nvl))
-		      end
-		  | C.FIX(l, ce) => C.FIX(map rewriteFun l, rewrite ce)
-		  | C.SWITCH(v, c, l) => C.SWITCH(vtrans v, c, map rewrite l)
-		  | C.LOOKER(p, vl, w, t, ce) => let
-		      val _ = addty(w, t)
-		      val vl' = map vtrans vl
-		      in
-			C.LOOKER(p, vl', w, getty w, rewrite ce)
-		      end
+                      end
+                  | C.FIX(l, ce) => C.FIX(map rewriteFun l, rewrite ce)
+                  | C.SWITCH(v, c, l) => C.SWITCH(vtrans v, c, map rewrite l)
+                  | C.LOOKER(p, vl, w, t, ce) => let
+                      val _ = addty(w, t)
+                      val vl' = map vtrans vl
+                      in
+                        C.LOOKER(p, vl', w, getty w, rewrite ce)
+                      end
                   | C.SETTER(p, vl, lab, ce) => C.SETTER(p, map vtrans vl, lab, rewrite ce)
-		  | C.ARITH(p, vl, w, t, ce) => (
-		      addty(w, t);
-		      C.ARITH(p, map vtrans vl, w, t, rewrite ce))
-		  | C.RCC(k, l, p, vl, wtl, ce) => (
-		      List.app addty wtl;
-		      C.RCC(k, l, p, map vtrans vl, wtl, rewrite ce))
-		  | C.PURE(P.BOX, [u], w, t, ce) => (addvl(w, vtrans u); rewrite ce)
-		  | C.PURE(P.UNBOX, [u], w, t, ce) => (
-		      case u of C.VAR z => addty(z, t) | _ => ();
-		      addvl(w, vtrans u); rewrite ce)
-		  | C.PURE(P.WRAP P.ENUM, [u], w, t, ce) => (
-		      addvl(w, vtrans u);
-		      rewrite ce)
-		  | C.PURE(P.UNWRAP P.ENUM, [u], w, t, ce) => (
-		      case u of C.VAR z => addty(z, t) | _ => ();
-		      addvl(w, vtrans u);
-		      rewrite ce)
-		  | C.PURE(p as P.WRAP(P.INT sz), [u], w, t, ce) =>
-		      if (sz <= Target.defaultIntSz)
-			then (  (* remove wrapping of tagged ints *)
-			  addvl(w, vtrans u);
-			  rewrite ce)
-			else (
-			  addty(w,t);
-			  C.PURE(p, [vtrans u], w, t, rewrite ce))
-		  | C.PURE(p as P.UNWRAP(P.INT sz), [u], w, t, ce) =>
-		      if (sz <= Target.defaultIntSz)
-			then (  (* remove unwrapping of tagged ints *)
-			  addvl(w,vtrans u);
-			  rewrite ce)
-			else (
-			  addty(w,t);
-			  C.PURE(p, [vtrans u], w, t, rewrite ce))
-		  | C.PURE(p as P.WRAP(P.FLOAT _), [u], w, t, ce) =>
-		      if unboxedfloat
-			then (addty(w,t); C.PURE(p, [vtrans u], w, t, rewrite ce))
-			else (addvl(w,vtrans u); rewrite ce)
-		  | C.PURE(p as P.UNWRAP(P.FLOAT _), [u], w, t, ce) =>
-		      if unboxedfloat
-			then (addty(w ,t); C.PURE(p, [vtrans u], w, t, rewrite ce))
-			else (addvl(w, vtrans u); rewrite ce)
-		  | C.PURE(P.GETCON, [u], w, t, ce) => (
-		      addty (w, t);
-		      C.SELECT(0,vtrans u, w, t, rewrite ce))
-		  | C.PURE(P.GETEXN, [u], w, t, ce) => (
-		      addty (w, t);
-		      C.SELECT(0, vtrans u, w, t, rewrite ce))
-		  | C.PURE(p, vl, w, t, ce) => let
-		      val _ = addty(w, t)
-		      val vl' = map vtrans vl
-		      in
-			C.PURE(p, vl', w, getty w, rewrite ce)
-		      end
-		  | C.BRANCH(p, vl, c, e1, e2) =>
-		      C.BRANCH(p, map vtrans vl, c, rewrite e1, rewrite e2)
-		(* end case *))
+                  | C.ARITH(p, vl, w, t, ce) => (
+                      addty(w, t);
+                      C.ARITH(p, map vtrans vl, w, t, rewrite ce))
+                  | C.RCC(k, l, p, vl, wtl, ce) => (
+                      List.app addty wtl;
+                      C.RCC(k, l, p, map vtrans vl, wtl, rewrite ce))
+                  | C.PURE(P.BOX, [u], w, t, ce) => (addvl(w, vtrans u); rewrite ce)
+                  | C.PURE(P.UNBOX, [u], w, t, ce) => (
+                      case u of C.VAR z => addty(z, t) | _ => ();
+                      addvl(w, vtrans u); rewrite ce)
+                  | C.PURE(P.WRAP P.ENUM, [u], w, t, ce) => (
+                      addvl(w, vtrans u);
+                      rewrite ce)
+                  | C.PURE(P.UNWRAP P.ENUM, [u], w, t, ce) => (
+                      case u of C.VAR z => addty(z, t) | _ => ();
+                      addvl(w, vtrans u);
+                      rewrite ce)
+                  | C.PURE(p as P.WRAP(P.INT sz), [u], w, t, ce) =>
+                      if (sz <= Target.defaultIntSz)
+                        then (  (* remove wrapping of tagged ints *)
+                          addvl(w, vtrans u);
+                          rewrite ce)
+                        else (
+                          addty(w,t);
+                          C.PURE(p, [vtrans u], w, t, rewrite ce))
+                  | C.PURE(p as P.UNWRAP(P.INT sz), [u], w, t, ce) =>
+                      if (sz <= Target.defaultIntSz)
+                        then (  (* remove unwrapping of tagged ints *)
+                          addvl(w,vtrans u);
+                          rewrite ce)
+                        else (
+                          addty(w,t);
+                          C.PURE(p, [vtrans u], w, t, rewrite ce))
+                  | C.PURE(p as P.WRAP(P.FLOAT _), [u], w, t, ce) =>
+                      if unboxedfloat
+                        then (addty(w,t); C.PURE(p, [vtrans u], w, t, rewrite ce))
+                        else (addvl(w,vtrans u); rewrite ce)
+                  | C.PURE(p as P.UNWRAP(P.FLOAT _), [u], w, t, ce) =>
+                      if unboxedfloat
+                        then (addty(w ,t); C.PURE(p, [vtrans u], w, t, rewrite ce))
+                        else (addvl(w, vtrans u); rewrite ce)
+                  | C.PURE(P.GETCON, [u], w, t, ce) => (
+                      addty (w, t);
+                      C.SELECT(0,vtrans u, w, t, rewrite ce))
+                  | C.PURE(P.GETEXN, [u], w, t, ce) => (
+                      addty (w, t);
+                      C.SELECT(0, vtrans u, w, t, rewrite ce))
+                  | C.PURE(p, vl, w, t, ce) => let
+                      val _ = addty(w, t)
+                      val vl' = map vtrans vl
+                      in
+                        C.PURE(p, vl', w, getty w, rewrite ce)
+                      end
+                  | C.BRANCH(p, vl, c, e1, e2) =>
+                      C.BRANCH(p, map vtrans vl, c, rewrite e1, rewrite e2)
+                (* end case *))
 
-	  and rewriteFun (fk, v, xs, ctys, ce) = let
+          and rewriteFun (fk, v, xs, ctys, ce) = let
                 val ctys = rewriteTys ctys
-		val _ = ListPair.app addty (xs, ctys)
-		val ce' = rewrite ce
+                val _ = ListPair.app addty (xs, ctys)
+                val ce' = rewrite ce
                 val (xs', ctys', fhdr) = mkParams (xs, ctys)
-		in
-		  (fk, v, xs', ctys', fhdr ce')
-		end
+                in
+                  (fk, v, xs', ctys', fhdr ce')
+                end
 
-	  and rectrans (v, acp) = (vtrans v, acp)
+          and rectrans (v, acp) = (vtrans v, acp)
 
-	  and vtrans (C.VAR v) = (mapvl v)
+          and vtrans (C.VAR v) = (mapvl v)
             | vtrans u = u
 
           in
-	    rewriteFun func
-	  end (* translate *)
+            rewriteFun func
+          end (* translate *)
 
   end (* CPSTransFn *)
