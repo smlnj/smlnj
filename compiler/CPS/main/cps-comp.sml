@@ -10,22 +10,22 @@ signature CPS_COMP =
   sig
 
     val compile : {
-	    source : string,			(* source file name *)
-	    prog : FLINT.prog			(* compilation unit in FLINT IR *)
-	  } -> {
-	    clusters : Cluster.cluster list,	(* compilation unit in CPS IR *)
-	    maxAlloc : LambdaVar.lvar -> int,	(* per-function allocation limits *)
+            source : string,                    (* source file name *)
+            prog : FLINT.prog                   (* compilation unit in FLINT IR *)
+          } -> {
+            clusters : Cluster.cluster list,    (* compilation unit in CPS IR *)
+            maxAlloc : LambdaVar.lvar -> int,   (* per-function allocation limits *)
 (* TODO:
-	    code : CFG.comp_unit,		(* compilation unit in CFG IR *)
+            code : CFG.comp_unit,               (* compilation unit in CFG IR *)
  *)
-	    data : Word8Vector.vector		(* literal data *)
-	  }
+            data : Word8Vector.vector           (* literal data *)
+          }
 
   (* translate CPS to CFG *)
     val toCFG : {
-	    source : string,                    (* name of source file *)
-	    clusters : Cluster.cluster list,    (* 1st-order CPS *)
-	    maxAlloc : CPS.lvar -> int,         (* per-function alloc info *)
+            source : string,                    (* name of source file *)
+            clusters : Cluster.cluster list,    (* 1st-order CPS *)
+            maxAlloc : CPS.lvar -> int,         (* per-function alloc info *)
             normalize : bool                    (* should CFG be normalized? *)
           } -> CFG.comp_unit
 
@@ -119,21 +119,21 @@ functor CPSCompFn (MachSpec : MACH_SPEC) : CPS_COMP = struct
           else ()
 
     fun compile {source, prog} = let
-	  (* convert to CPS *)
-	  val function = check "after convert" (convert prog)
-	  val function = check "after cpstrans" (cpstrans function)
-	  (* optimize CPS *)
-	  val function = check "after cpsopt-code" (cpsopt (function, NONE, false))
-	  (* split out heap-allocated literals; litProg is the bytecode *)
+          (* convert to CPS *)
+          val function = check "after convert" (convert prog)
+          val function = check "after cpstrans" (cpstrans function)
+          (* optimize CPS *)
+          val function = check "after cpsopt-code" (cpsopt (function, NONE, false))
+          (* split out heap-allocated literals; litProg is the bytecode *)
 (* TODO: switch to newLiterals for all targets *)
-	  val (function, data) = litsplit function
-	  val _ = check "after lit-split" function
-	  (* convert CPS to closure-passing style *)
-	  val function = prC "after closure" (closure function)
-	  (* flatten to 1st-order CPS *)
-	  val funcs = prFuncs "after globalfix" (globalfix function)
-	  (* spill excess live variables *)
-	  val funcs = prFuncs "after spill" (spill funcs)
+          val (function, data) = litsplit function
+          val _ = check "after lit-split" function
+          (* convert CPS to closure-passing style *)
+          val function = prC "after closure" (closure function)
+          (* flatten to 1st-order CPS *)
+          val funcs = prFuncs "after globalfix" (globalfix function)
+          (* spill excess live variables *)
+          val funcs = prFuncs "after spill" (spill funcs)
           (* form the clusters *)
           val clusters = cluster funcs
           (* if requested, dump the pre-normalized clusters to a file *)

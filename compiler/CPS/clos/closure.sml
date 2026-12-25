@@ -63,26 +63,26 @@ fun tagInt i = NUM{ival = IntInf.fromInt i, ty = {sz = Target.defaultIntSz, tag 
  * one place in the thinning code.
  *)
   fun oldSort (op > : 'a * 'a -> bool) ls = let
-	fun merge([],ys) = ys
-	  | merge(xs,[]) = xs
-	  | merge(x::xs,y::ys) =
-	      if x > y then y::merge(x::xs,ys) else x::merge(xs,y::ys)
-	fun mergepairs(ls as [l], k) = ls
-	  | mergepairs(l1::l2::ls,k) =
-	      if k mod 2 = 1 then l1::l2::ls
-	      else mergepairs(merge(l1,l2)::ls, k div 2)
-	  | mergepairs _ = raise LibBase.Impossible "ListSort.sort"
-	fun nextrun(run,[])    = (rev run,[])
-	  | nextrun(run,x::xs) = if x > hd run then nextrun(x::run,xs)
-				 else (rev run,x::xs)
-	fun samsorting([], ls, k)    = hd(mergepairs(ls,0))
-	  | samsorting(x::xs, ls, k) = let
-	      val (run,tail) = nextrun([x],xs)
-	      in samsorting(tail, mergepairs(run::ls,k+1), k+1)
-	      end
-	in
-	  case ls of [] => [] | _ => samsorting(ls, [], 0)
-	end
+        fun merge([],ys) = ys
+          | merge(xs,[]) = xs
+          | merge(x::xs,y::ys) =
+              if x > y then y::merge(x::xs,ys) else x::merge(xs,y::ys)
+        fun mergepairs(ls as [l], k) = ls
+          | mergepairs(l1::l2::ls,k) =
+              if k mod 2 = 1 then l1::l2::ls
+              else mergepairs(merge(l1,l2)::ls, k div 2)
+          | mergepairs _ = raise LibBase.Impossible "ListSort.sort"
+        fun nextrun(run,[])    = (rev run,[])
+          | nextrun(run,x::xs) = if x > hd run then nextrun(x::run,xs)
+                                 else (rev run,x::xs)
+        fun samsorting([], ls, k)    = hd(mergepairs(ls,0))
+          | samsorting(x::xs, ls, k) = let
+              val (run,tail) = nextrun([x],xs)
+              in samsorting(tail, mergepairs(run::ls,k+1), k+1)
+              end
+        in
+          case ls of [] => [] | _ => samsorting(ls, [], 0)
+        end
 
 in
 
@@ -107,7 +107,7 @@ fun sublist test =
 
 fun formap f =
   let fun iter(nil,_) = nil
-	| iter(hd::tl,i) = f(hd,i)::iter(tl,i+1)
+        | iter(hd::tl,i) = f(hd,i)::iter(tl,i+1)
    in iter o (fn l => (l,0))
   end
 
@@ -127,25 +127,25 @@ fun entervar(VAR v,l) = SL.enter(v,l)
 fun member3 l (v:LV.lvar) = let
       fun h [] = false
         | h ((a,_,_)::r) = (case LV.compare(a, v)
-	     of LESS => h r
-	      | EQUAL => true
-	      | GREATER => false
-	    (* end case *))
+             of LESS => h r
+              | EQUAL => true
+              | GREATER => false
+            (* end case *))
       in
-	h l
+        h l
       end
 
 fun mergeV (l1 : (lvar*int*int) list, l2) = let
       fun h (l1 as ((u1 as (x1,a1,b1))::r1), l2 as ((u2 as (x2,a2,b2))::r2)) = (
-	    case LV.compare(x1, x2)
-	     of LESS => u1 :: h(r1,l2)
-	      | EQUAL => (x1,Int.min(a1,a2),Int.max(b1,b2)) :: h(r1,r2)
-	      | GREATER => u2 :: h(l1,r2)
-	    (* end case *))
+            case LV.compare(x1, x2)
+             of LESS => u1 :: h(r1,l2)
+              | EQUAL => (x1,Int.min(a1,a2),Int.max(b1,b2)) :: h(r1,r2)
+              | GREATER => u2 :: h(l1,r2)
+            (* end case *))
         | h (l1,[]) = l1
         | h ([],l2) = l2
       in
-	h (l1, l2)
+        h (l1, l2)
       end
 
 fun addV(vl,m,n,l) = mergeV (map (fn x => (x,m,n)) vl, l)
@@ -158,15 +158,15 @@ fun uniqV z =
 
 fun removeV (vl : lvar list, l) = let
       fun h (l1 as (x1::r1), l2 as ((u2 as (x2,_,_))::r2)) = (
-	    case LV.compare (x1, x2)
-	     of LESS => h(r1, l2)
-	      | EQUAL => h(r1, r2)
-	      | GREATER => u2 :: h(l1, r2)
-	    (* end case *))
-	| h ([], l2) = l2
-	| h (l1, []) = []
+            case LV.compare (x1, x2)
+             of LESS => h(r1, l2)
+              | EQUAL => h(r1, r2)
+              | GREATER => u2 :: h(l1, r2)
+            (* end case *))
+        | h ([], l2) = l2
+        | h (l1, []) = []
       in
-	h(vl, l)
+        h(vl, l)
       end
 
 fun accumV([],_) = ([],1000000,0,0)
@@ -233,7 +233,7 @@ fun sortlud2 (l, vl) = let
       fun ludfud2 ((_,m:int,v), (_,n,w)) = (m>n) orelse ((m=n) andalso LV.<(v,w))
       val nl = map (fn (u as (v,_,_)) => (u,h u,v)) l
       in
-	map #1 (ListMergeSort.sort ludfud2 nl)
+        map #1 (ListMergeSort.sort ludfud2 nl)
       end
 
 (* cut out the first n elements, returns both the header and the rest *)
@@ -338,7 +338,7 @@ datatype object = Value of cty
                 | Function of knownfunRep
 
 datatype access = Direct
-		| Path of lvar * accesspath * (lvar * closureRep) list
+                | Path of lvar * accesspath * (lvar * closureRep) list
 
 
 (****************************************************************************
@@ -365,7 +365,7 @@ fun mutRec [] = false
  ****************************************************************************)
 
 abstype env = Env of lvar list *                    (* values *)
-	             (lvar * closureRep) list *     (* closures *)
+                     (lvar * closureRep) list *     (* closures *)
                      lvar list *                    (* disposable cells *)
                      object LV.Tbl.hash_table       (* what map *)
 with
@@ -441,32 +441,32 @@ fun printEnv(Env(valueL,closureL,dispL,whatMap)) =
   let fun ip (i : int) = pr(Int.toString i)
       val tlist = plist (fn (a,b) => (vp a; pr "/"; sayv(LABEL b)))
       fun fp(v,Function{label,gpfree,fpfree,...}) =
-   	      (vp v; pr "/known "; sayv(LABEL label); pr " -";
+              (vp v; pr "/known "; sayv(LABEL label); pr " -";
                ilist (gpfree@fpfree))
         | fp _ = ()
       fun cp (v,Callee(v',gl, fl)) =
-  	   (vp v; pr "/callee(G) "; sayv v'; pr " -"; vallist gl;
+           (vp v; pr "/callee(G) "; sayv v'; pr " -"; vallist gl;
             vp v; pr "/callee(F) "; sayv v'; pr " -"; vallist fl)
         | cp _ = ()
       fun p(indent,l,seen) =
-	let fun c(v,CR(off, {functions,values,closures,raws,stamp,kind,...})) =
-	      (indent(); pr "Closure "; vp v; pr "/"; pr(LV.prLvar stamp);
-	       pr " @"; ip off;
-	       if SL.member seen stamp
-	       then pr "(seen)\n"
-	       else (pr ":\n";
-		     case functions
-		       of nil => ()
-		        | _ => (indent(); pr "  Funs:"; tlist functions);
-		     case values
-		       of nil => ()
-		        | _ => (indent(); pr "  Vals:"; ilist values);
-		     case raws
-		       of nil => ()
-		        | _ => (indent(); pr "  Raws:"; ilist raws);
-		     p(fn() => (indent();pr "  "),closures,SL.enter(stamp,seen))))
-	 in app c l
-	end
+        let fun c(v,CR(off, {functions,values,closures,raws,stamp,kind,...})) =
+              (indent(); pr "Closure "; vp v; pr "/"; pr(LV.prLvar stamp);
+               pr " @"; ip off;
+               if SL.member seen stamp
+               then pr "(seen)\n"
+               else (pr ":\n";
+                     case functions
+                       of nil => ()
+                        | _ => (indent(); pr "  Funs:"; tlist functions);
+                     case values
+                       of nil => ()
+                        | _ => (indent(); pr "  Vals:"; ilist values);
+                     case raws
+                       of nil => ()
+                        | _ => (indent(); pr "  Raws:"; ilist raws);
+                     p(fn() => (indent();pr "  "),closures,SL.enter(stamp,seen))))
+         in app c l
+        end
   in  pr "Values:"; ilist valueL;
       pr "Closures:\n"; p(fn () => (),closureL,nil);
       pr "Disposable records:\n"; ilist dispL;
@@ -496,28 +496,28 @@ fun augvar(v,e as Env(valueL,closureL,dispL,whatMap)) =
 
 fun whereIs (env as Env(valueL,closureL,_,whatMap), target) = let
       fun bfs (nil, nil) = raise Lookup("whereIs",target,env)
-	| bfs (nil, next) = bfs(next,nil)
-	| bfs ((h, ox as (_, CR(off, {functions,values,closures,raws,stamp,...})))::m, next) = let
+        | bfs (nil, next) = bfs(next,nil)
+        | bfs ((h, ox as (_, CR(off, {functions,values,closures,raws,stamp,...})))::m, next) = let
             fun rvls(nil, _, next) = bfs(m,next)
               | rvls(v::t, i, next) =
                   if target=v then h(SELp(i, OFFp 0), [])
                   else rvls(t, i+1, next)
             fun cls(nil, i, next) = rvls(raws, i, next)
-	      | cls((u as (v,cr))::t, i, next) =
-		 if target=v then h(SELp(i, OFFp 0), [])
-		 else let val nh = fn (p,z) => h(SELp(i, p), u::z)
-		       in cls(t, i+1, (nh,u)::next)
-		      end
-	    fun vls(nil,i) = cls(closures, i, next)
-	      | vls(v::t,i) =
-		 if target=v then h(SELp(i, OFFp 0), [])
-		 else vls(t, i+1)
-	    fun fns(nil,i) = vls(values, adjOff(i,off))
-	      | fns((v,l)::t,i) =
-		 if target=v then
-		   if i = off then h(OFFp 0, [])
-		   else h(OFFp(i-off),[ox])
-		 else fns(t,i+1)
+              | cls((u as (v,cr))::t, i, next) =
+                 if target=v then h(SELp(i, OFFp 0), [])
+                 else let val nh = fn (p,z) => h(SELp(i, p), u::z)
+                       in cls(t, i+1, (nh,u)::next)
+                      end
+            fun vls(nil,i) = cls(closures, i, next)
+              | vls(v::t,i) =
+                 if target=v then h(SELp(i, OFFp 0), [])
+                 else vls(t, i+1)
+            fun fns(nil,i) = vls(values, adjOff(i,off))
+              | fns((v,l)::t,i) =
+                 if target=v then
+                   if i = off then h(OFFp 0, [])
+                   else h(OFFp(i-off),[ox])
+                 else fns(t,i+1)
              in if target=stamp
                 then if off = 0 then h(OFFp 0, [])
                      else h(OFFp(~off), [ox])
@@ -525,8 +525,8 @@ fun whereIs (env as Env(valueL,closureL,_,whatMap), target) = let
             end
       fun search closures = let
             val s = map (fn x => (fn (p,z) => (#1 x,p,z), x)) closures
-	    in
-	      Path (bfs(s,nil))
+            in
+              Path (bfs(s,nil))
             end
       fun withTgt (v,CR(_,{free,...})) = SL.member free target
       fun lookC ((v,cr)::tl) =
@@ -878,7 +878,7 @@ fun fixAccess(args,env) =
                    | Path (p as (_,path,_)) =>
                        let val (env,header) = follow (rootvar,t) (p,env,header)
                          val env = augment((rootvar,what),env)
-			 val () = profL (U.lenp path)
+                         val () = profL (U.lenp path)
                       in (env, header)
                      end
            end
@@ -910,7 +910,7 @@ fun fixArgs(args,env) =
                            | Path (p as (_,path,_)) =>
                               let val (env,hdr) = follow (rootvar,t) (p,env,h)
                                   val env = augment((rootvar,what),env)
-				  val () = profL (U.lenp path)
+                                  val () = profL (U.lenp path)
                                in (z::res, env, hdr)
                               end)
            end
@@ -1141,10 +1141,10 @@ fun layer(env,cfree,fk,ccl,rawInfo) =
 
 (* build a general closure, CGoptions.closureStrategy matters:
  *
- *	1 = flat without aliasing
- *	2 = flat with aliasing
- *	3 = linked without aliasing
- *	4 = linked with aliasing
+ *      1 = flat without aliasing
+ *      2 = flat with aliasing
+ *      3 = linked without aliasing
+ *      4 = linked with aliasing
  *)
 fun closureBoxed(cn, fns, free, fk, ccl, env, rawInfo) =
   let val (cls, vls, rls, hdr, env, fvs, cvs, frames) =
@@ -1993,7 +1993,7 @@ end
 fun closefix(fk,f,vl,cl,ce,env,sn,csg,csf,ret) =
   ((fk,f,vl,cl,close(ce,env,sn,csg,csf,ret))
        handle Lookup(f,v,env) => (pr(concat["LOOKUP FAILS on ", f, " "]); vp v;
-				pr "\nin environment:\n";
+                                pr "\nin environment:\n";
                                 printEnv env;
                                 pr "\nin function:\n";
                                 PPCps.prcps ce;
@@ -2084,9 +2084,9 @@ and close(ce,env,sn,csg,csf,ret) =
        end
     | RCC(k,l,p,args,wtl,e) =>
        let val (env,header) = fixAccess(args,env)
-	   val ne = close(e,foldl (fn((w, t), env) =>
-				     augValue(w,t,env)) env wtl,
-			  sn,csg,csf,ret)
+           val ne = close(e,foldl (fn((w, t), env) =>
+                                     augValue(w,t,env)) env wtl,
+                          sn,csg,csf,ret)
         in header(RCC(k,l,p,args,wtl,ne))
        end
 
