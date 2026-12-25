@@ -1,5 +1,5 @@
-:version: 2026.4-rc1
-:date: December 11, 2026
+:version: 2026.4
+:date: December 24, 2026
 :dist-url: https://smlnj.org/dist/working/{version}/
 :history: {dist-url}HISTORY.html
 :issue-base: https://github.com/smlnj/smlnj/issues
