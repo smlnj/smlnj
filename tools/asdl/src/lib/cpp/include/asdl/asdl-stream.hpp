@@ -1,6 +1,6 @@
 /// \file asdl-stream.hpp
 ///
-/// \copyright 2025 The Fellowship of SML/NJ (https://www.smlnj.org)
+/// \copyright 2026 The Fellowship of SML/NJ (https://www.smlnj.org)
 /// All rights reserved.
 ///
 /// \brief Defines the input and output stream types for ASDL picklers.
@@ -14,6 +14,10 @@
 #ifndef _IN_ASDL_HPP_
 #  error do not include "asdl-stream.hpp" directly; instead include "asdl.hpp"
 #endif
+
+#include <ios>
+#include <istream>
+#include <ostream>
 
 namespace asdl {
 
@@ -144,6 +148,8 @@ class file_instream : public instream {
 public:
     explicit file_instream (std::string const &file);
 
+    ~file_instream ();
+
   // no copying allowed!
     file_instream (file_instream const &) = delete;
     file_instream &operator= (file_instream const &) = delete;
@@ -154,9 +160,15 @@ class memory_instream : public instream {
 public:
     explicit memory_instream (std::string const &data);
 
+    memory_instream (char *data, size_t len);
+
+    ~memory_instream ();
+
   // no copying allowed!
     memory_instream (memory_instream const &) = delete;
     memory_instream &operator= (memory_instream const &) = delete;
+private:
+    struct read_buffer *_buf;
 };
 
 } // namespace asdl

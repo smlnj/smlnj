@@ -6,7 +6,7 @@
  */
 
 /*
- * COPYRIGHT (c) 2025 The Fellowship of SML/NJ (https://smlnj.org)
+ * COPYRIGHT (c) 2026 The Fellowship of SML/NJ (https://smlnj.org)
  * All rights reserved.
  */
 
@@ -55,16 +55,39 @@ void instream::invalidIOState (std::ios_base::iostate st)
 }
 
 file_instream::file_instream (std::string const &file)
-    : instream(file, new std::ifstream(file, std::ios_base::in | std::ios_base::binary))
+: instream(file, new std::ifstream(file, std::ios_base::in | std::ios_base::binary))
 {
 // FIXME: need to check for failure
 }
 
+file_instream::~file_instream () { }
+
 memory_instream::memory_instream (std::string const &data)
-    : instream(
-        "<memory>",
-        new std::istringstream(data, std::ios_base::in | std::ios_base::binary))
+: instream(
+    "<memory>",
+    new std::istringstream(data, std::ios_base::in | std::ios_base::binary)),
+_buf(nullptr)
 {
+}
+
+// A std::stringbuf subclass that wraps the SML pickle object
+struct read_buffer : public std::stringbuf {
+    read_buffer (char *data, size_t len)
+    : std::stringbuf(std::ios_base::in | std::ios_base::binary)
+    {
+        this->setg (data, data, data+len);
+    }
+};
+
+memory_instream::memory_instream (char *data, size_t len)
+: instream("<memory>", nullptr), _buf(new read_buffer(data, len))
+{
+    this->_is = new std::istream(this->_buf);
+}
+
+memory_instream::~memory_instream ()
+{
+    if (this->_buf != nullptr) { delete this->_buf; }
 }
 
 void write_int (outstream & os, int i)

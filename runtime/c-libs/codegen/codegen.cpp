@@ -55,7 +55,7 @@ static bool _initTarget (TargetInfo_t const *target)
 
 }
 
-ml_val_t llvm_codegen (ml_state_t *msp, const char *src, const char *pkl, size_t pklSzb)
+ml_val_t llvm_codegen (ml_state_t *msp, const char *src, char *pkl, size_t pklSzb)
 {
     if (gContext == nullptr) {
 	if (_initTarget(TargetInfo_t::native)) {
@@ -66,7 +66,7 @@ ml_val_t llvm_codegen (ml_state_t *msp, const char *src, const char *pkl, size_t
 
     // unpickle the CFG
 /* FIXME: using a std::string here probably results in extra data copying */
-    asdl::memory_instream inS (std::string (pkl, pklSzb));
+    asdl::memory_instream inS (pkl, pklSzb);
     CFG::comp_unit *cu = CFG::comp_unit::read (inS);
     if (cu == nullptr) {
 /* FIXME: raise a SML exception instead of the fatal error */

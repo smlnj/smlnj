@@ -81,7 +81,7 @@ namespace asdl {
 
 	b = digits[0];
 
-      // the number of significant bits in the first byte
+        // the number of significant bits in the first byte
 	int firstBits;
 	if (b > 0x1f) firstBits = 6;
 	else if (b > 0xf) firstBits = 5;
