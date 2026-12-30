@@ -35,7 +35,7 @@ ml_val_t llvm_setTarget (const char *target);
  * native machine code and return the corresponding ML code object and
  * entry-point offset as a heap-allocated pair.
  */
-ml_val_t llvm_codegen (ml_state_t *msp, const char *src, const char *pkl, size_t szb);
+ml_val_t llvm_codegen (ml_state_t *msp, const char *src, char *pkl, size_t szb);
 
 #ifdef __cplusplus
 }
